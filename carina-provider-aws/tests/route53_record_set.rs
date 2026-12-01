@@ -680,7 +680,7 @@ fn route53_acm_dns_references_validate_indexed_and_expanded_for_loop_shapes() {
         (
             "infra for loop",
             r#"
-            let validation_records = for (index, opt) in cert.domain_validation_options {
+            let validation_records = for (_, opt) in cert.domain_validation_options {
                 aws.route53.RecordSet {
                     hosted_zone_id = 'Z123EXAMPLE'
                     name = opt.resource_record.name
@@ -837,7 +837,7 @@ fn route53_infra_acm_for_loop_preserves_underscore_names_and_record_values() {
     validate_source(
         r#"
         let cert = aws.acm.Certificate { domain_name = 'registry-dev.carina-rs.dev' validation_method = dns }
-        let validation_records = for (index, opt) in cert.domain_validation_options {
+        let validation_records = for (_, opt) in cert.domain_validation_options {
             aws.route53.RecordSet {
                 hosted_zone_id = 'Z123EXAMPLE'
                 name = opt.resource_record.name
@@ -1279,7 +1279,7 @@ fn route53_infra_foreign_zone_ids_are_rejected_with_or_without_interpolation() {
         let source = r#"
             let zone = awscc.route53.HostedZone { name = 'carina-rs.dev' }
             let cert = aws.acm.Certificate { domain_name = 'registry-dev.carina-rs.dev' validation_method = dns }
-            let validation_records = for (index, opt) in cert.domain_validation_options {
+            let validation_records = for (_, opt) in cert.domain_validation_options {
                 aws.route53.RecordSet {
                     hosted_zone_id = ZONE_ID_EXPRESSION
                     name = opt.resource_record.name

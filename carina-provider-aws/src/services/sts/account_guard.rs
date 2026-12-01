@@ -42,11 +42,10 @@ pub fn check_account_id(
 /// Extract a `Value::List` of strings from a provider config attribute.
 ///
 /// Non-string entries are dropped silently — type-level validation is
-/// the host's responsibility via
-/// `ProviderFactory::provider_config_attribute_types`; by the time we
-/// see the value here the host has already enforced
-/// `list(string)`. Missing keys yield an empty `Vec`, which the policy
-/// treats as "list not configured".
+/// the host's responsibility via the schema witness built from
+/// `factory::provider_config_schema()`. By the time we see the value
+/// here the host has already enforced `list(string)`. Missing keys yield
+/// an empty `Vec`, which the policy treats as "list not configured".
 pub fn extract_string_list(value: Option<&Value>) -> Vec<String> {
     match value {
         Some(Value::Concrete(ConcreteValue::List(items))) => items
@@ -198,8 +197,8 @@ mod tests {
 
     #[test]
     fn extract_string_list_drops_non_string_entries() {
-        // Type validation happens host-side via
-        // `provider_config_attribute_types`; this is just the safety net.
+        // Type validation happens host-side via the schema witness built from
+        // `factory::provider_config_schema()`; this is just the safety net.
         let v = Value::Concrete(ConcreteValue::List(vec![
             Value::Concrete(ConcreteValue::String("aaa".into())),
             Value::Concrete(ConcreteValue::Int(42)),

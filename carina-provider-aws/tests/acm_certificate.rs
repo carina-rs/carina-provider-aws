@@ -542,7 +542,7 @@ fn acm_infra_domains_and_for_loop_dns_reference_flow_validate() {
                 domain_name = domain_name
                 validation_method = dns
             }}
-            let validation_records = for (index, opt) in cert.domain_validation_options {{
+            let validation_records = for (_, opt) in cert.domain_validation_options {{
                 aws.route53.RecordSet {{
                     hosted_zone_id = 'Z123EXAMPLE'
                     name = opt.resource_record.name
