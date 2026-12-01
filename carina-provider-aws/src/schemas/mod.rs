@@ -3,7 +3,6 @@
 pub mod config;
 pub mod generated;
 
-use carina_core::provider::ProviderFactory;
 use carina_core::schema::{
     AssignabilityEdge, SchemaRegistry, ValidatedProviderSchemaWitness, ValidatedResourceSchema,
 };
@@ -40,7 +39,7 @@ pub fn assignability_edges() -> Vec<AssignabilityEdge> {
 pub fn provider_schema_witness() -> ValidatedProviderSchemaWitness {
     ValidatedProviderSchemaWitness::new(
         all_schemas(),
-        crate::AwsProviderFactory.provider_config_attribute_types(),
+        crate::factory::provider_config_schema(),
         Default::default(),
         assignability_edges(),
     )
@@ -103,7 +102,7 @@ mod tests {
             context,
         )
         .map_err(|error| error.to_string())?;
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &std::collections::HashSet::from(["aws".to_string()]),
@@ -160,7 +159,7 @@ mod tests {
             context,
         )
         .expect("parse ACM DNS validation example");
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &std::collections::HashSet::from(["aws".to_string()]),
@@ -227,7 +226,7 @@ mod tests {
             context,
         )
         .expect("parse lifecycle filter fixture");
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &std::collections::HashSet::from(["aws".to_string()]),

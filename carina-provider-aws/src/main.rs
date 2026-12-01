@@ -542,7 +542,7 @@ struct AwsProcessProvider {
     provider: Option<AwsProvider>,
     normalizer: AwsNormalizer,
     #[cfg(not(target_arch = "wasm32"))]
-    diagnostic_session: carina_core::provider::ProviderSession,
+    diagnostic_inputs: carina_core::provider::ProviderValidationInputs,
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -572,8 +572,7 @@ impl AwsProcessProvider {
             provider: None,
             normalizer: AwsNormalizer,
             #[cfg(not(target_arch = "wasm32"))]
-            diagnostic_session: carina_core::provider::ProviderPlan::state_only()
-                .session("aws", None, None),
+            diagnostic_inputs: carina_core::provider::ProviderValidationInputs::for_schema("aws"),
         }
     }
 
@@ -630,7 +629,10 @@ impl CarinaProvider for AwsProcessProvider {
     }
 
     fn provider_config_attribute_types(&self) -> ValidatedConfigSchema {
-        carina_provider_aws::AwsProviderFactory.provider_config_attribute_types()
+        carina_provider_aws::AwsProviderFactory
+            .schema_witness()
+            .config()
+            .clone()
     }
 
     fn validate_config(
@@ -665,7 +667,7 @@ impl CarinaProvider for AwsProcessProvider {
     ) -> Result<proto::ReferenceScope, proto::ProviderError> {
         use carina_provider_aws::services::sts::account_guard::extract_string_list;
         use carina_provider_aws::services::sts::assume_role::extract_assume_role;
-        let core_attrs: indexmap::IndexMap<_, _> =
+        let core_attrs: carina_core::parser::ConfigurationAttributes<_> =
             protocol_convert::protocol_to_core_value_map(attrs)
                 .map_err(|error| {
                     protocol_input_error("failed to decode provider configuration", error)
@@ -681,7 +683,7 @@ impl CarinaProvider for AwsProcessProvider {
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::guest();
         #[cfg(not(target_arch = "wasm32"))]
         let diagnostics =
-            carina_plugin_sdk::ProviderDiagnostics::from_session(&self.diagnostic_session);
+            carina_plugin_sdk::ProviderDiagnostics::for_validation(&self.diagnostic_inputs);
         let provider = self.runtime.block_on(AwsProvider::new_with_account_guard(
             &region,
             allowed,

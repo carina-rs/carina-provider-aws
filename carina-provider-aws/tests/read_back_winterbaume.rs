@@ -331,6 +331,7 @@ async fn execute(
         Box::new(AwsNormalizer),
         &schemas,
     );
+    let provider_configs = carina_core::test_utils::resolved_provider_configs(&[]);
     let input = LiveExecutionInput {
         provider_context: carina_core::parser::ProviderContext::clone(
             &carina_core::parser::LoadedProviderContext::empty_for_test(),
@@ -345,7 +346,7 @@ async fn execute(
         managed_current: current,
         data_source_values: ExecutableDataSourceValues::empty(),
         normalizer: &fixture_normalizer,
-        provider_configs: &[],
+        provider_configs: &provider_configs,
         factories: &factories,
         schemas: &schemas,
         parallelism: NonZeroUsize::new(1).unwrap(),
@@ -458,18 +459,14 @@ async fn exhausted_read_back_is_retried_by_next_apply() {
     let mut bindings = ResolvedBindings::default();
     bindings.set(
         "cert",
-        fresh
-            .attributes
-            .iter()
-            .map(|(name, value)| {
-                (
-                    name.clone(),
-                    value
-                        .to_value_at(name)
-                        .expect("fresh read contains available values"),
-                )
-            })
-            .collect(),
+        fresh.attributes.iter().map(|(name, value)| {
+            (
+                name.clone(),
+                value
+                    .to_value_at(name)
+                    .expect("fresh read contains available values"),
+            )
+        }),
         BindingValueSource::Local,
     );
     let next_observer = Observer::default();
@@ -557,16 +554,13 @@ async fn native_update_read_back_uses_schema_budget_and_retains_host_deadline() 
             let bindings = ResolvedBindings::default();
             let module_gate = executor::ModuleConstraintGate::from_live_compositions(&[]);
             let schemas = schemas();
-            let factories: Vec<Box<dyn carina_core::provider::ProviderFactory>> =
-                vec![Box::new(AwsProviderFactory)];
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = executor::ProviderPreparationContext::new(
+            let preparation = executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &factories,
                 &schemas,
                 type_checks,
             );
@@ -612,16 +606,13 @@ async fn checked_create(resource: Resource) -> CreateRequest {
             let bindings = ResolvedBindings::default();
             let module_gate = executor::ModuleConstraintGate::from_live_compositions(&[]);
             let schemas = schemas();
-            let factories: Vec<Box<dyn carina_core::provider::ProviderFactory>> =
-                vec![Box::new(AwsProviderFactory)];
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = executor::ProviderPreparationContext::new(
+            let preparation = executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &factories,
                 &schemas,
                 type_checks,
             );
@@ -649,7 +640,7 @@ async fn native_read_back_transient_failure_preserves_continuation() {
         &schemas(),
     );
     let (call, _cancellation) =
-        executor::dispatch_create(&boundary, create_permit_for_test(request));
+        executor::dispatch_create_for_writeback(&boundary, create_permit_for_test(request));
     let CreateFailureKind::InFlight { pending, error } = call.await.unwrap_err().into_kind() else {
         panic!("a transient poll failure must preserve read-back")
     };
@@ -687,7 +678,7 @@ async fn native_resume_read_back_uses_schema_budget_without_replaying_create() {
         &schemas(),
     );
     let (call, _cancellation) =
-        executor::dispatch_create(&boundary, create_permit_for_test(request));
+        executor::dispatch_create_for_writeback(&boundary, create_permit_for_test(request));
     let error = call.await.unwrap_err();
     let carina_core::provider::HostCreateFailureKind::InFlight { pending, .. } = error.into_kind()
     else {

@@ -324,7 +324,7 @@ fn operation_with_timeouts(
     let mut output = CapturedOutput::default();
     let captured = output.clone();
     let session = ProviderPlan::state_only()
-        .session_builder("aws", None, None)
+        .test_session_builder("aws", None, None)
         .with_diagnostic_sink(move |event| captured.write_event(event))
         .build();
     let guard = ResendGuard::new(

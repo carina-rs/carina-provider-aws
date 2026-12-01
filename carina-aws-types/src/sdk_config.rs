@@ -198,7 +198,8 @@ impl AwsSdkConfig {
     /// Native offline injection still registers credentials and retains its session.
     #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test-utils")))]
     pub fn for_test(config: SdkConfig) -> Self {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let source = sdk_credentials_source(config.credentials_provider());
         let mut config =
             Self::from_source(config, source, ProviderDiagnostics::from_session(&session));
@@ -291,7 +292,7 @@ mod tests {
 
     #[tokio::test]
     async fn review_round1_wasm_loader_defaults_to_host_credentials() {
-        let session = ProviderPlan::state_only().session("aws", None, None);
+        let session = ProviderPlan::state_only().test_session("aws", None, None);
         let selected = AwsSdkConfig::from_source(
             SdkConfig::builder().build(),
             wasm_source(None),
@@ -321,7 +322,7 @@ mod tests {
 
     #[tokio::test]
     async fn review_round1_wasm_loader_keeps_credentials_override() {
-        let session = ProviderPlan::state_only().session("aws", None, None);
+        let session = ProviderPlan::state_only().test_session("aws", None, None);
         let credentials = Credentials::new(
             "override-access-key",
             "override-secret",
@@ -367,7 +368,7 @@ mod tests {
         let events = Arc::new(Mutex::new(Vec::new()));
         let captured = events.clone();
         let session = ProviderPlan::state_only()
-            .session_builder("aws", None, None)
+            .test_session_builder("aws", None, None)
             .with_diagnostic_sink(move |event| {
                 captured
                     .lock()
@@ -422,7 +423,7 @@ mod tests {
 
     #[tokio::test]
     async fn registration_failure_never_returns_signing_credentials() {
-        let session = ProviderPlan::state_only().session("aws", None, None);
+        let session = ProviderPlan::state_only().test_session("aws", None, None);
         let config = AwsSdkConfig::from_source(
             SdkConfig::builder().build(),
             generations(Arc::new(AtomicUsize::new(0))),

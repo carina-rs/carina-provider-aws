@@ -1,7 +1,7 @@
 //! EC2 tag helper functions
 
 use indexmap::IndexMap;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use carina_core::provider::{ProviderError, ProviderResult};
 use carina_core::resource::{ConcreteValue, ResourceId, SnapshotValue, Value};
@@ -91,7 +91,7 @@ impl AwsProvider {
         resource_id: &ResourceId,
         ec2_resource_id: &str,
         change: AttributeChange<Option<Tags>>,
-        from_attributes: Option<&HashMap<String, SnapshotValue>>,
+        from_attributes: Option<&BTreeMap<String, SnapshotValue>>,
     ) -> ProviderResult<()> {
         let old_keys: std::collections::HashSet<&String> =
             if let Some(Value::Concrete(ConcreteValue::Map(tags))) =
@@ -436,7 +436,10 @@ mod tests {
                     )
                     .unwrap(),
                 ),
-                Some(&HashMap::from([("tags".to_string(), old_tags)])),
+                Some(&std::collections::BTreeMap::from([(
+                    "tags".to_string(),
+                    old_tags,
+                )])),
             )
             .await
             .expect_err("reserved tag update must fail");

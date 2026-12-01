@@ -58,8 +58,9 @@ mod guest {
                 runtime,
                 provider: Some(aws),
                 normalizer: AwsNormalizer,
-                diagnostic_session: carina_core::provider::ProviderPlan::state_only()
-                    .session("aws", None, None),
+                diagnostic_inputs: carina_core::provider::ProviderValidationInputs::for_schema(
+                    "aws",
+                ),
             },
             service,
         )
@@ -322,8 +323,7 @@ mod guest {
             runtime,
             provider: Some(aws),
             normalizer: AwsNormalizer,
-            diagnostic_session: carina_core::provider::ProviderPlan::state_only()
-                .session("aws", None, None),
+            diagnostic_inputs: carina_core::provider::ProviderValidationInputs::for_schema("aws"),
         };
         let request = proto::CreateRequest {
             resource: proto::Resource {

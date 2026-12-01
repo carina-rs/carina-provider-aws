@@ -183,7 +183,7 @@ fn directory_fixture_defers_creation_rules_until_plan() {
     let parsed = carina_core::config_loader::parse_directory(&directory, context).unwrap();
     assert_eq!(parsed.providers.len(), 1);
     assert_eq!(parsed.resources.len(), 1);
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         parsed.parsed(),
         registry,
         &std::collections::HashSet::from(["aws".into()]),

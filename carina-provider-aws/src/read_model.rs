@@ -2,7 +2,7 @@
 
 #![allow(clippy::disallowed_methods)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 use carina_core::provider::{
@@ -16,7 +16,7 @@ use carina_core::schema::{ResourceSchema, ValidatedResourceSchema};
 /// Require available values before crossing into the provider's live-value APIs.
 pub(crate) fn live_attributes(
     id: &ResourceId,
-    attributes: &HashMap<String, SnapshotValue>,
+    attributes: &BTreeMap<String, SnapshotValue>,
 ) -> ProviderResult<HashMap<String, Value>> {
     attributes
         .iter()
@@ -113,10 +113,10 @@ pub(crate) fn found_data_source_read(
 
 /// Confine partial-success and diagnostic construction from a raw map to the
 /// same audited module as successful typed reads.
-pub(crate) fn partial_applied_state(
+pub(crate) fn partial_applied_state<P: StateValueLeaf>(
     id: ResourceId,
     identifier: AppliedIdentifier,
-    attributes: HashMap<String, Value<impl StateValueLeaf>>,
+    attributes: impl IntoIterator<Item = (String, Value<P>)>,
 ) -> AppliedState {
     let attributes = State::existing(id.clone(), attributes)
         .to_snapshot()

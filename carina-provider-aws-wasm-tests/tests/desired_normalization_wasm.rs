@@ -5,11 +5,13 @@
 //! limit. CI selects its release component through `CARINA_AWS_WASM`.
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use carina_core::parser::{ExpandedInferredFile, LoadedProviderContext, ProviderConfig};
+use carina_core::parser::{
+    ConfigurationAttributes, ExpandedInferredFile, LoadedProviderContext, ProviderConfig,
+};
 use carina_core::paths::ResolvedPath;
 use carina_core::provider::{
     BoxFuture, HostError as ProviderError, ProviderBoundary, ProviderNormalizer as _, ProviderPlan,
@@ -17,7 +19,7 @@ use carina_core::provider::{
 use carina_core::resource::{ConcreteValue, DeferredValue, ProviderResource, Resource, Value};
 use carina_plugin_host::{
     AwsCredentialError, AwsCredentialProvisioner, AwsCredentialSource, AwsCredentials,
-    WasmProviderFactory,
+    WasmLoadNoticeSink, WasmProviderFactory,
 };
 use carina_provider_resolver::{
     LockFile, ProviderLoadIdentity, ProviderTrustClass, VerifiedEgressDeclaration, VerifiedLoad,
@@ -88,10 +90,9 @@ fn test_egress(
     );
     std::fs::write(directory.join("carina-providers.lock"), lock).expect("write test consent");
     let project_dir = ResolvedPath::new(directory).expect("resolve test directory");
-    let (lock, _) = LockFile::load(&project_dir)
+    let lock = LockFile::load(&project_dir)
         .expect("read test consent")
-        .expect("test consent file")
-        .into_parts();
+        .expect("test consent file");
     lock.locked_egress(&declaration, &project_dir)
         .expect("test consent matches guest")
 }
@@ -118,6 +119,7 @@ async fn guest_factory() -> (WasmProviderFactory, tempfile::TempDir) {
         cache.path(),
         Some(&egress),
         &TestCredentials,
+        &mut WasmLoadNoticeSink::new(|notice| eprintln!("{notice}")),
     )
     .await
     .expect("load the built AWS component");
@@ -132,12 +134,15 @@ async fn guest_normalizer() -> (
     let mut parsed = ExpandedInferredFile::default();
     parsed.providers = vec![ProviderConfig {
         name: "aws".into(),
-        attributes: IndexMap::from([("region".into(), string("us-east-1"))]),
-        default_tags: IndexMap::new(),
+        attributes: ConfigurationAttributes::from(IndexMap::from([(
+            "region",
+            string("us-east-1"),
+        )])),
+        default_tags: ConfigurationAttributes::new(),
         source: None,
         version: None,
         revision: None,
-        unresolved_attributes: IndexMap::new(),
+        unresolved_attributes: ConfigurationAttributes::new(),
         binding: None,
     }];
     let configs = carina_core::validation::deferred_types::with_session_for_test_async(
@@ -145,7 +150,7 @@ async fn guest_normalizer() -> (
         async |type_checks| {
             carina_core::parser::resolve_provider_attributes_with_remote(
                 &parsed,
-                &HashMap::new(),
+                &BTreeMap::new(),
                 type_checks,
             )
             .expect("resolve local provider configuration")
@@ -153,10 +158,13 @@ async fn guest_normalizer() -> (
     )
     .await;
     let resolved_config = configs.iter().next().expect("local provider configuration");
-    let config = carina_core::executor::prepare_provider_ready_config(&factory, resolved_config)
-        .expect("prepare provider configuration");
-    let session = ProviderPlan::state_only().session("aws", None, Some(&config));
-    let normalizer = ProviderBoundary::initialize_normalizer(&factory, &session)
+    let construction = carina_core::validation::admission::configuration::provider::construction(
+        &factory,
+        resolved_config,
+        &ProviderPlan::state_only(),
+    )
+    .expect("prepare provider configuration");
+    let normalizer = ProviderBoundary::initialize_normalizer(&construction)
         .await
         .expect("initialize the real AWS guest normalizer without AWS calls");
     (normalizer, cache)

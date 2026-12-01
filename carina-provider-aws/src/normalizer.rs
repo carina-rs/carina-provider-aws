@@ -559,43 +559,39 @@ mod tests {
                     ModuleConstraintGate, ProviderPreparationContext, ProviderPreparationError,
                     prepare_create_request,
                 };
-                use carina_core::parser::ProviderConfig;
+                use carina_core::parser::{ConfigurationAttributes, ProviderConfig};
                 use carina_core::protocol_convert::{
                     ProtocolConvertError, WirePathSegment, try_core_to_protocol_value,
                 };
-                use carina_core::provider::ProviderFactory;
                 use carina_core::provider_wire::ProviderWireTarget;
 
                 let configs = [ProviderConfig {
                     name: "aws".into(),
-                    attributes: IndexMap::new(),
-                    default_tags: IndexMap::from([(
-                        "unrelated".into(),
+                    attributes: ConfigurationAttributes::new(),
+                    default_tags: ConfigurationAttributes::from(IndexMap::from([(
+                        "unrelated",
                         Value::Concrete(ConcreteValue::Duration(std::time::Duration::from_secs(
                             u64::MAX,
                         ))),
-                    )]),
+                    )])),
                     source: None,
                     version: None,
                     revision: None,
-                    unresolved_attributes: IndexMap::new(),
+                    unresolved_attributes: ConfigurationAttributes::new(),
                     binding: None,
                 }];
                 let bindings = carina_core::binding_index::ResolvedBindings::default();
                 let module_gate = ModuleConstraintGate::from_live_compositions(&[]);
                 let schemas = crate::schemas::schema_registry();
-                let factories: Vec<Box<dyn ProviderFactory>> =
-                    vec![Box::new(crate::AwsProviderFactory)];
                 let fixture_normalizer = carina_core::test_utils::provider_text::normalizer(
                     "aws",
                     Box::new(AwsNormalizer),
                 );
-                let preparation = ProviderPreparationContext::new(
+                let preparation = ProviderPreparationContext::for_test(
                     &bindings,
                     &module_gate,
                     &configs,
                     &fixture_normalizer,
-                    &factories,
                     &schemas,
                     type_checks,
                 );
@@ -619,7 +615,12 @@ mod tests {
                 ));
 
                 // WASM CRUD encoding uses the same checked projection and conversion.
-                let tags = Value::Concrete(ConcreteValue::Map(configs[0].default_tags.clone()));
+                let tags = Value::Concrete(ConcreteValue::Map(
+                    configs[0]
+                        .default_tags
+                        .public_value_map()
+                        .expect("literal default-tag keys"),
+                ));
                 let known_tags = tags
                     .knowledge(&carina_core::resource::knowledge::KnowledgeContext::validation())
                     .expect("default tags can be classified")

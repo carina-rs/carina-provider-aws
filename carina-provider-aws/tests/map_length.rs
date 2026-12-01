@@ -121,7 +121,7 @@ fn map_length_iam_and_acm_tags_use_the_core_resource_validation_path() {
             let parsed =
                 carina_core::parser::parse_file(&source, Path::new("map-length.crn"), context)
                     .expect("parse generated schema acceptance fixture");
-            let result = carina_core::validation::validate_resources(
+            let result = carina_core::test_utils::legacy_validate_resources(
                 &parsed,
                 snapshot.schema_registry(),
                 &HashSet::from(["aws".to_string()]),
@@ -165,7 +165,7 @@ fn map_length_logs_tags_use_the_validate_and_lsp_resource_validation_path() {
         );
         let parsed = carina_core::parser::parse_file(&source, Path::new("map-length.crn"), context)
             .expect("parse tags fixture");
-        let result = carina_core::validation::validate_resources(
+        let result = carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),

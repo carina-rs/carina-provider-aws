@@ -398,7 +398,7 @@ fn sqs_arn_sinks_reject_plain_string_references_and_accept_explicit_annotations(
                 context,
             )
             .expect("parse ARN reference fixture");
-            carina_core::validation::validate_resources(
+            carina_core::test_utils::legacy_validate_resources(
                 &parsed,
                 snapshot.schema_registry(),
                 &HashSet::from(["aws".to_string(), "probe".to_string()]),
@@ -411,7 +411,7 @@ fn sqs_arn_sinks_reject_plain_string_references_and_accept_explicit_annotations(
                 snapshot.schema_registry(),
                 context,
             );
-            let configuration = carina_core::config_loader::load_buffer_configuration(
+            let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
                 &parsed,
                 snapshot.schema_registry(),
                 context,
@@ -455,7 +455,7 @@ fn sqs_examples_and_acceptance_fixtures_validate() {
         let source = std::fs::read_to_string(&path).unwrap();
         let parsed = carina_core::parser::parse_file(&source, &path, context)
             .unwrap_or_else(|error| panic!("{fixture}: {error}"));
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),

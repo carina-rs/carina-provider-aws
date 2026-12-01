@@ -4295,12 +4295,11 @@ mod pending_operation_tests {
                 let bindings = Default::default();
                 let gate = ModuleConstraintGate::from_live_compositions(&[]);
                 let schemas = fixture_schemas.clone();
-                let context = ProviderPreparationContext::new(
+                let context = ProviderPreparationContext::for_test(
                     &bindings,
                     &gate,
                     &[],
                     &NoopNormalizer,
-                    &[],
                     &schemas,
                     checks,
                 );
@@ -4314,9 +4313,10 @@ mod pending_operation_tests {
         )
         .await;
         let permit = carina_core::replacement::create_permit_for_test(request);
-        let (create, _cancellation) = carina_core::executor::dispatch_create(&provider, permit);
+        let (create, _cancellation) =
+            carina_core::executor::dispatch_create_for_writeback(&provider, permit);
         let outcome = create.await.unwrap();
-        let diagnostic = outcome.diagnostic().unwrap();
+        let diagnostic = outcome.diagnostic.as_ref().unwrap();
 
         assert_eq!(
             diagnostic.reason().as_str(),
@@ -4349,12 +4349,11 @@ mod pending_operation_tests {
                 let gate = ModuleConstraintGate::from_live_compositions(&[]);
                 let mut schemas = SchemaRegistry::new();
                 schemas.insert("partial-read-fixture", schema);
-                let context = ProviderPreparationContext::new(
+                let context = ProviderPreparationContext::for_test(
                     &bindings,
                     &gate,
                     &[],
                     &NoopNormalizer,
-                    &[],
                     &schemas,
                     checks,
                 );

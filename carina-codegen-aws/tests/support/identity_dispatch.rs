@@ -247,9 +247,6 @@ impl carina_core::provider::ProviderFactory for TransportFactory {
     fn schema_witness(&self) -> carina_core::schema::ValidatedProviderSchemaWitness {
         self.host.clone()
     }
-    fn provider_config_attribute_types(&self) -> ValidatedConfigSchema {
-        self.host.config().clone()
-    }
     fn validate_config(
         &self,
         _: &carina_core::provider::CanonicalProviderConfigAttributes,

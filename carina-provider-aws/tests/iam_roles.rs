@@ -163,7 +163,7 @@ fn validate_iam_roles_name_reference(
     let parsed =
         carina_core::parser::parse_file(&source, Path::new("iam-roles-reference.crn"), context)
             .expect("parse Roles -> Role reference");
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         &parsed,
         snapshot.schema_registry(),
         &HashSet::from(["aws".to_string()]),
@@ -177,7 +177,7 @@ fn validate_iam_roles_name_reference(
         snapshot.schema_registry(),
         context,
     );
-    let configuration = carina_core::config_loader::load_buffer_configuration(
+    let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
         &parsed,
         snapshot.schema_registry(),
         context,
@@ -201,7 +201,9 @@ fn iam_roles_names_list_reference_is_rejected_for_role_name() {
     let error = validate_iam_roles_name_reference("roles.names")
         .expect_err("the reference type checker must reject List -> String");
     let error = match error {
-        carina_core::validation::ResourceRefTypeValidationError::Validation(message) => message,
+        carina_core::validation::ResourceRefTypeValidationError::Validation(message) => {
+            message.to_string()
+        }
         carina_core::validation::ResourceRefTypeValidationError::AnalysisInvariant(error) => {
             panic!("reference fixture must retain parser provenance: {error}")
         }

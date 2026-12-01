@@ -1,6 +1,6 @@
 use crate::helpers::AttributeChange;
 use indexmap::IndexMap;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use carina_core::provider::{AppliedIdentifier, ProviderResult, ReadOutcome};
 use carina_core::resource::{
@@ -293,7 +293,7 @@ impl AwsProvider {
         id: &ResourceId,
         log_group_name: &str,
         desired: AttributeChange<Option<crate::send_model::Tags>>,
-        current: Option<&HashMap<String, SnapshotValue>>,
+        current: Option<&BTreeMap<String, SnapshotValue>>,
     ) -> ProviderResult<()> {
         let current_tags = match current.and_then(|c| c.get("tags")) {
             Some(Value::Concrete(ConcreteValue::Map(m))) => m.clone(),

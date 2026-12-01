@@ -10,9 +10,8 @@ use carina_aws_types::Idempotency;
 use carina_aws_types::sdk::s3::S3Client;
 use carina_core::differ::Diff;
 use carina_core::provider::{
-    AppliedIdentifier, CreateRequest, HostCreateFailure as CreateFailure,
-    HostCreateOutcome as CreateOutcome, HostCreateOutcomeKind as CreateOutcomeKind, NoopNormalizer,
-    Provider, ProviderReadyDataSource, ReadRequest, UpdateOutcomeKind, UpdateRequest,
+    AppliedIdentifier, CreateRequest, HostCreateFailure as CreateFailure, NoopNormalizer, Provider,
+    ProviderReadyDataSource, ReadRequest, UpdateOutcomeKind, UpdateRequest,
 };
 use carina_core::provider::{RawSavedAttrs, ReadBackEnd};
 use carina_core::replacement::{create_permit_for_test, update_permit_for_test};
@@ -325,12 +324,11 @@ async fn create_request_for_test(resource: Resource) -> CreateRequest {
             let schemas = schema_registry();
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &[],
                 &schemas,
                 type_checks,
             );
@@ -350,16 +348,16 @@ async fn create_transport_request_for_test(resource: Resource) -> CreateRequest 
             let module_gate =
                 carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
             // These fixtures exercise transport/read-back with raw SDK spellings.
-            let schemas = carina_core::test_utils::preparation_schemas(
+            let schemas = carina_core::test_utils::preparation_schemas_with_attributes(
                 &resource.id,
                 carina_core::schema::SchemaKind::Resource,
+                &resource.attributes,
             );
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &NoopNormalizer,
-                &[],
                 &schemas,
                 type_checks,
             );
@@ -374,14 +372,16 @@ async fn create_transport_request_for_test(resource: Resource) -> CreateRequest 
 async fn create_outcome_for_test(
     provider: &Arc<AwsProvider>,
     request: CreateRequest,
-) -> Result<CreateOutcome, CreateFailure> {
+) -> Result<carina_core::executor::CreateWriteback, CreateFailure> {
     let boundary = carina_core::test_utils::provider_text::boundary_with_components(
         Box::new(Arc::clone(provider)),
         Box::new(AwsNormalizer),
         &carina_provider_aws::schemas::schema_registry(),
     );
-    let (create, _cancellation) =
-        carina_core::executor::dispatch_create(&boundary, create_permit_for_test(request));
+    let (create, _cancellation) = carina_core::executor::dispatch_create_for_writeback(
+        &boundary,
+        create_permit_for_test(request),
+    );
     create.await
 }
 
@@ -389,10 +389,9 @@ async fn create_state_for_test(
     provider: &Arc<AwsProvider>,
     request: CreateRequest,
 ) -> Result<SnapshotState, CreateFailure> {
-    let accepted = carina_core::executor::AcceptedRequest::from_create_request(&request);
     create_outcome_for_test(provider, request)
         .await
-        .map(|outcome| carina_core::executor::complete_create_for_writeback(outcome, accepted).0)
+        .map(|outcome| outcome.state)
 }
 
 async fn update_request_for_test(
@@ -409,12 +408,11 @@ async fn update_request_for_test(
             let schemas = schema_registry();
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &[],
                 &schemas,
                 type_checks,
             );
@@ -445,12 +443,11 @@ fn ready_data_source_for_test(resource: DataSource) -> ProviderReadyDataSource {
             let schemas = schema_registry();
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &[],
                 &schemas,
                 type_checks,
             );
@@ -584,13 +581,11 @@ async fn create_bucket_read_back_not_found_is_partial_success_with_created_ident
         .await
         .expect("the create API succeeded, so a missing read-back must stay successful");
 
-    assert_eq!(outcome.read_back_end(), ReadBackEnd::HostDeadline);
-    let CreateOutcomeKind::PartialSuccess { state, diagnostic } = outcome.into_kind() else {
-        panic!("expected partial create success");
-    };
-    assert_eq!(state.identifier().as_str(), bucket);
+    assert_eq!(outcome.read_back_end, ReadBackEnd::HostDeadline);
+    let diagnostic = outcome.diagnostic.expect("expected partial create success");
+    assert_eq!(outcome.identifier.as_str(), bucket);
     assert_eq!(
-        state.attributes().get("bucket"),
+        outcome.state.attributes.get("bucket"),
         Some(&string(bucket).to_snapshot())
     );
     assert!(
@@ -675,13 +670,11 @@ async fn create_bucket_permanent_read_back_error_finishes_partial_immediately() 
         .await
         .expect("the create API succeeded, so a failed read-back must stay successful");
 
-    assert_eq!(outcome.read_back_end(), ReadBackEnd::ProviderReported);
-    let CreateOutcomeKind::PartialSuccess { state, diagnostic } = outcome.into_kind() else {
-        panic!("expected partial create success");
-    };
-    assert_eq!(state.identifier().as_str(), bucket);
+    assert_eq!(outcome.read_back_end, ReadBackEnd::ProviderReported);
+    let diagnostic = outcome.diagnostic.expect("expected partial create success");
+    assert_eq!(outcome.identifier.as_str(), bucket);
     assert_eq!(
-        state.attributes().get("bucket"),
+        outcome.state.attributes.get("bucket"),
         Some(&string(bucket).to_snapshot())
     );
     assert!(

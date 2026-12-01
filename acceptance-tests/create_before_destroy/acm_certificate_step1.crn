@@ -40,12 +40,12 @@ let cert = aws.acm.Certificate {
   }
 }
 
-let validation_records = for opt in cert.domain_validation_options {
+let validation_records = for record_name in [cert.domain_validation_options[0].resource_record.name] {
   aws.route53.RecordSet {
     hosted_zone_id   = zone.id
-    name             = opt.resource_record.name
+    name             = record_name
     type             = aws.route53.RecordSet.Type.cname
     ttl              = 300
-    resource_records = [opt.resource_record.value]
+    resource_records = [cert.domain_validation_options[0].resource_record.value]
   }
 }

@@ -679,7 +679,7 @@ mod tests {
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = output.clone();
         let session = carina_core::provider::ProviderPlan::state_only()
-            .session_builder("aws", None, None)
+            .test_session_builder("aws", None, None)
             .with_diagnostic_sink(move |event| {
                 assert_eq!(event.severity(), EventLevel::Warn);
                 assert!(event.diagnostic().is_some());

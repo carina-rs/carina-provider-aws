@@ -10,9 +10,7 @@ use carina_core::provider::{
     ProviderFactory, ProviderInitialization, ProviderResult, ProviderSession,
     ProviderValidationInputs,
 };
-use carina_core::schema::{
-    RawShape, SchemaRegistry, ValidatedConfigSchema, ValidatedResourceSchema, types,
-};
+use carina_core::schema::{RawShape, SchemaRegistry, ValidatedResourceSchema, types};
 use carina_provider_aws::AwsProviderFactory;
 use serde::Deserialize;
 
@@ -83,9 +81,6 @@ impl ProviderFactory for OriginCidrFactory {
     fn display_name(&self) -> &str {
         "origin/main CIDR schemas"
     }
-    fn provider_config_attribute_types(&self) -> ValidatedConfigSchema {
-        AwsProviderFactory.provider_config_attribute_types()
-    }
     fn validate_config(
         &self,
         attrs: &CanonicalProviderConfigAttributes,
@@ -133,7 +128,7 @@ impl ProviderFactory for OriginCidrFactory {
     fn schema_witness(&self) -> carina_core::schema::ValidatedProviderSchemaWitness {
         carina_core::schema::ValidatedProviderSchemaWitness::new(
             self.schemas(),
-            self.provider_config_attribute_types(),
+            AwsProviderFactory.schema_witness().config().clone(),
             Default::default(),
             vec![],
         )
@@ -154,7 +149,7 @@ fn validate(snapshot: &LoadedProviderSnapshot, source: &str) -> Result<(), Strin
     let parsed =
         carina_core::parser::parse_file(source, Path::new("ec2-cidr-references.crn"), context)
             .map_err(|error| error.to_string())?;
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         &parsed,
         snapshot.schema_registry(),
         &HashSet::from(["aws".to_string()]),
@@ -166,7 +161,7 @@ fn validate(snapshot: &LoadedProviderSnapshot, source: &str) -> Result<(), Strin
         snapshot.schema_registry(),
         context,
     );
-    let configuration = carina_core::config_loader::load_buffer_configuration(
+    let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
         &parsed,
         snapshot.schema_registry(),
         context,
@@ -248,7 +243,7 @@ fn base_cidr_identities_are_bare_and_core_rejects_edges_from_them() {
         assert_eq!(*identity, TypeIdentity::bare(strict.identity().kind));
         let error = carina_core::schema::ValidatedProviderSchemaWitness::new(
             AwsProviderFactory.schemas(),
-            AwsProviderFactory.provider_config_attribute_types(),
+            AwsProviderFactory.schema_witness().config().clone(),
             Default::default(),
             vec![AssignabilityEdge::new(identity.clone(), strict.identity()).unwrap()],
         )

@@ -616,7 +616,7 @@ fn validate_source(source: &str, registry: SchemaRegistry) {
     let context = snapshot.provider_context();
     let parsed =
         carina_core::parser::parse_file(source, Path::new("route53-infra.crn"), context).unwrap();
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         &parsed,
         snapshot.schema_registry(),
         &HashSet::from(["aws".into()]),
@@ -629,7 +629,7 @@ fn validate_source(source: &str, registry: SchemaRegistry) {
         snapshot.schema_registry(),
         context,
     );
-    let configuration = carina_core::config_loader::load_buffer_configuration(
+    let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
         &parsed,
         snapshot.schema_registry(),
         context,
@@ -651,9 +651,8 @@ fn route53_acm_dns_references_validate_indexed_and_expanded_for_loop_shapes() {
         load_resolved_module_signatures, resolve_modules_with_config,
     };
     use carina_core::paths::ResolvedPath;
-    use carina_core::validation::{
-        deferred_types::TypeCheckSession, validate_resource_ref_types, validate_resources,
-    };
+    use carina_core::test_utils::legacy_validate_resources as validate_resources;
+    use carina_core::validation::{deferred_types::TypeCheckSession, validate_resource_ref_types};
 
     let snapshot = carina_core::provider::loaded_provider_snapshot_from_factories(
         Arc::new(vec![Box::new(carina_provider_aws::AwsProviderFactory)]),
@@ -681,7 +680,7 @@ fn route53_acm_dns_references_validate_indexed_and_expanded_for_loop_shapes() {
         (
             "infra for loop",
             r#"
-            let validation_records = for opt in cert.domain_validation_options {
+            let validation_records = for (index, opt) in cert.domain_validation_options {
                 aws.route53.RecordSet {
                     hosted_zone_id = 'Z123EXAMPLE'
                     name = opt.resource_record.name
@@ -723,7 +722,7 @@ fn route53_acm_dns_references_validate_indexed_and_expanded_for_loop_shapes() {
                     &signatures,
                     session,
                 );
-            let configuration = carina_core::config_loader::load_buffer_configuration(
+            let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
                 &expanded,
                 schemas,
                 session.catalog(),
@@ -838,7 +837,7 @@ fn route53_infra_acm_for_loop_preserves_underscore_names_and_record_values() {
     validate_source(
         r#"
         let cert = aws.acm.Certificate { domain_name = 'registry-dev.carina-rs.dev' validation_method = dns }
-        let validation_records = for opt in cert.domain_validation_options {
+        let validation_records = for (index, opt) in cert.domain_validation_options {
             aws.route53.RecordSet {
                 hosted_zone_id = 'Z123EXAMPLE'
                 name = opt.resource_record.name
@@ -1064,9 +1063,9 @@ fn directory_module_diagnostics(
         load_module_from_directory, load_resolved_module_signatures, resolve_modules_with_config,
     };
     use carina_core::paths::ResolvedPath;
+    use carina_core::test_utils::legacy_validate_resources as validate_resources;
     use carina_core::validation::{
         deferred_types::TypeCheckSession, resolve_file_type_exprs, validate_resource_ref_types,
-        validate_resources,
     };
 
     let temp = tempfile::tempdir().unwrap();
@@ -1123,7 +1122,7 @@ fn directory_module_diagnostics(
                 session,
             );
         // Check the authored template before the caller's literal is substituted.
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &template,
             schemas,
             session.catalog(),
@@ -1155,7 +1154,7 @@ fn directory_module_diagnostics(
                 &signatures,
                 session,
             );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &expanded,
             schemas,
             session.catalog(),
@@ -1280,7 +1279,7 @@ fn route53_infra_foreign_zone_ids_are_rejected_with_or_without_interpolation() {
         let source = r#"
             let zone = awscc.route53.HostedZone { name = 'carina-rs.dev' }
             let cert = aws.acm.Certificate { domain_name = 'registry-dev.carina-rs.dev' validation_method = dns }
-            let validation_records = for opt in cert.domain_validation_options {
+            let validation_records = for (index, opt) in cert.domain_validation_options {
                 aws.route53.RecordSet {
                     hosted_zone_id = ZONE_ID_EXPRESSION
                     name = opt.resource_record.name
@@ -1325,7 +1324,7 @@ fn route53_infra_foreign_zone_ids_are_rejected_with_or_without_interpolation() {
             context,
         )
         .unwrap();
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".into(), "awscc".into()]),
@@ -1338,7 +1337,7 @@ fn route53_infra_foreign_zone_ids_are_rejected_with_or_without_interpolation() {
             snapshot.schema_registry(),
             context,
         );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &parsed,
             snapshot.schema_registry(),
             context,

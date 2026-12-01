@@ -496,7 +496,7 @@ fn validate_source(source: &str) {
     let context = snapshot.provider_context();
     let parsed = carina_core::parser::parse_file(source, Path::new("acm-infra.crn"), context)
         .expect("parse ACM infra fixture");
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         &parsed,
         snapshot.schema_registry(),
         &HashSet::from(["aws".to_string()]),
@@ -509,7 +509,7 @@ fn validate_source(source: &str) {
         snapshot.schema_registry(),
         context,
     );
-    let configuration = carina_core::config_loader::load_buffer_configuration(
+    let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
         &parsed,
         snapshot.schema_registry(),
         context,
@@ -542,7 +542,7 @@ fn acm_infra_domains_and_for_loop_dns_reference_flow_validate() {
                 domain_name = domain_name
                 validation_method = dns
             }}
-            let validation_records = for opt in cert.domain_validation_options {{
+            let validation_records = for (index, opt) in cert.domain_validation_options {{
                 aws.route53.RecordSet {{
                     hosted_zone_id = 'Z123EXAMPLE'
                     name = opt.resource_record.name
@@ -577,9 +577,9 @@ fn validate_directory_module_domain_argument(
         load_module_from_directory, load_resolved_module_signatures, resolve_modules_with_config,
     };
     use carina_core::paths::ResolvedPath;
+    use carina_core::test_utils::legacy_validate_resources as validate_resources;
     use carina_core::validation::{
         deferred_types::TypeCheckSession, resolve_file_type_exprs, validate_resource_ref_types,
-        validate_resources,
     };
 
     let temp = tempfile::tempdir().expect("temporary ACM module fixture");
@@ -703,7 +703,7 @@ aws.route53.RecordSet {
             );
         // CLI wiring::validate_module_internal_ref_types checks this authored
         // template BEFORE expansion substitutes the caller's literal (#3798).
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &template,
             schemas,
             session.catalog(),
@@ -746,7 +746,7 @@ aws.route53.RecordSet {
                 &signatures,
                 session,
             );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &expanded,
             schemas,
             session.catalog(),

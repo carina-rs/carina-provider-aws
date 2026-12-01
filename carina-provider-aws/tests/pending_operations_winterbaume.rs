@@ -1272,12 +1272,11 @@ async fn create_request_for_test(resource: Resource) -> CreateRequest {
             let schemas = schema_registry();
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &[],
                 &schemas,
                 type_checks,
             );
@@ -1293,17 +1292,16 @@ async fn create_state_for_test(
     provider: &Arc<AwsProvider>,
     request: CreateRequest,
 ) -> Result<SnapshotState, CreateFailure> {
-    let accepted = carina_core::executor::AcceptedRequest::from_create_request(&request);
     let boundary = carina_core::test_utils::provider_text::boundary_with_components(
         Box::new(Arc::clone(provider)),
         Box::new(carina_provider_aws::AwsNormalizer),
         &carina_provider_aws::schemas::schema_registry(),
     );
-    let (create, _cancellation) =
-        carina_core::executor::dispatch_create(&boundary, create_permit_for_test(request));
-    create
-        .await
-        .map(|outcome| carina_core::executor::complete_create_for_writeback(outcome, accepted).0)
+    let (create, _cancellation) = carina_core::executor::dispatch_create_for_writeback(
+        &boundary,
+        create_permit_for_test(request),
+    );
+    create.await.map(|outcome| outcome.state)
 }
 
 fn expect_create_pending(step: TestCreateStep) -> AwsCreateToken {

@@ -163,7 +163,7 @@ fn organizations_organization_output_reference_types_distinguish_accounts_from_o
             context,
         )
         .unwrap();
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string(), "probe".to_string()]),
@@ -176,7 +176,7 @@ fn organizations_organization_output_reference_types_distinguish_accounts_from_o
             snapshot.schema_registry(),
             context,
         );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &parsed,
             snapshot.schema_registry(),
             context,

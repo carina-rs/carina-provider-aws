@@ -92,7 +92,7 @@ mod tests {
         carina_core::provider::ProviderSession,
         SharedCredentialsProvider,
     ) {
-        let session = ProviderPlan::state_only().session("aws", None, None);
+        let session = ProviderPlan::state_only().test_session("aws", None, None);
         let config = AwsSdkParts::new(source, ProviderDiagnostics::from_session(&session))
             .apply(aws_types::SdkConfig::builder())
             .build();

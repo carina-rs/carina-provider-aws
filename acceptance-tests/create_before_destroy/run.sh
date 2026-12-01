@@ -282,7 +282,7 @@ run_acm_certificate_replace() {
     local cert_create_line cert_delete_line record_create_line
     cert_create_line=$(grep -nFm1 "✓ Create aws.acm.Certificate cert" <<< "$output" | cut -d: -f1)
     cert_delete_line=$(grep -nFm1 "✓ Delete aws.acm.Certificate cert" <<< "$output" | cut -d: -f1)
-    record_create_line=$(grep -nFm1 "✓ Create aws.route53.RecordSet validation_records[0]" <<< "$output" | cut -d: -f1)
+    record_create_line=$(grep -nEm1 "✓ Create aws\.route53\.RecordSet validation_records\['[^']+'\]" <<< "$output" | cut -d: -f1)
 
     printf "  %-55s " "assert: certificate created before deletion"
     if [ -z "$cert_create_line" ] || [ -z "$cert_delete_line" ] || \

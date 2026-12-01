@@ -748,7 +748,8 @@ mod tests {
         SendClassification,
         SdkError<MockServiceError, aws_smithy_runtime_api::client::orchestrator::HttpResponse>,
     ) {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -822,7 +823,8 @@ mod tests {
 
     #[test]
     fn pre_transmit_orchestrator_timeout_is_typed_not_sent() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -858,7 +860,8 @@ mod tests {
 
     #[test]
     fn absent_attempt_phase_fails_closed_to_maybe_sent() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -886,7 +889,8 @@ mod tests {
 
     #[test]
     fn serialization_failure_keeps_construction_variant_and_source() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -916,7 +920,8 @@ mod tests {
 
     #[test]
     fn other_connector_failure_after_transmit_stays_maybe_sent() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -951,7 +956,8 @@ mod tests {
 
     #[test]
     fn pre_transmit_readonly_unclassified_connector_failure_is_not_rewritten() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(read_only, ProviderDiagnostics::from_session(&session));
         let runtime_components = runtime_components();
         let mut context = before_transmit_context();
@@ -983,7 +989,8 @@ mod tests {
 
     #[test]
     fn post_transmit_readonly_unclassified_connector_failure_is_rewritten() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(read_only, ProviderDiagnostics::from_session(&session));
         let runtime_components = runtime_components();
         let mut context = before_transmit_context();
@@ -1017,7 +1024,8 @@ mod tests {
 
     #[test]
     fn maybe_sent_attempt_then_pre_transmit_failure_is_maybe_sent() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -1068,7 +1076,8 @@ mod tests {
 
     #[test]
     fn maybe_sent_attempt_then_pre_transmit_timeout_keeps_transient_final_attempt() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -1118,7 +1127,8 @@ mod tests {
 
     #[test]
     fn maybe_sent_attempt_then_response_error_is_maybe_sent() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -1182,7 +1192,8 @@ mod tests {
 
     #[test]
     fn all_attempts_pre_transmit_is_not_sent() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(
             token_idempotent,
             ProviderDiagnostics::from_session(&session),
@@ -1223,7 +1234,8 @@ mod tests {
 
     #[test]
     fn non_idempotent_retry_is_allowed_when_previous_attempt_never_reached_transmit() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(not_idempotent, ProviderDiagnostics::from_session(&session));
         let runtime_components = runtime_components();
         let context = before_transmit_context();
@@ -1245,7 +1257,8 @@ mod tests {
 
     #[test]
     fn non_idempotent_retry_is_refused_when_transmit_was_reached_without_finalizer() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let guard = ResendGuard::new(not_idempotent, ProviderDiagnostics::from_session(&session));
         let runtime_components = runtime_components();
         let context = before_transmit_context();

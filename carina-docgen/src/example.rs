@@ -330,7 +330,10 @@ fn ensure_semantically_equal(
         Some("backend")
     } else if authored_state_blocks != rendered_state_blocks {
         Some("state blocks")
-    } else if !same_user_functions(authored_user_functions, rendered_user_functions) {
+    } else if !same_user_functions(
+        authored_user_functions.iter(),
+        rendered_user_functions.iter(),
+    ) {
         Some("functions")
     } else if !same_upstream_states(authored_upstream_states, rendered_upstream_states) {
         Some("upstream states")
@@ -542,12 +545,13 @@ fn same_backend(
     }
 }
 
-fn same_user_functions(
-    left: &std::collections::HashMap<String, UserFunction>,
-    right: &std::collections::HashMap<String, UserFunction>,
+fn same_user_functions<'a>(
+    mut left: impl ExactSizeIterator<Item = (&'a String, &'a UserFunction)>,
+    right: impl ExactSizeIterator<Item = (&'a String, &'a UserFunction)>,
 ) -> bool {
+    let right = right.collect::<std::collections::BTreeMap<_, _>>();
     left.len() == right.len()
-        && left.iter().all(|(name, left)| {
+        && left.all(|(name, left)| {
             right.get(name).is_some_and(|right| {
                 // Parser-owned locations and annotation bookkeeping are private.
                 // Compare the public authored semantics, excluding diagnostic spans.
@@ -1178,10 +1182,10 @@ mod tests {
         );
         let mut rendered = authored.clone();
         rendered.get_mut("example").unwrap().body.source_line = 99;
-        assert!(same_user_functions(&authored, &rendered));
+        assert!(same_user_functions(authored.iter(), rendered.iter()));
         for source in [None, Some(PathBuf::from("other/main.crn"))] {
             rendered.get_mut("example").unwrap().annotation_source_file = source;
-            assert!(!same_user_functions(&authored, &rendered));
+            assert!(!same_user_functions(authored.iter(), rendered.iter()));
         }
     }
 
@@ -1727,8 +1731,10 @@ mod tests {
     #[test]
     fn stripping_provider_preserves_waits_and_requirements() {
         let rendered = concat!(
-            "arguments { enabled: Bool }\n",
-            "require enabled, \"enabled must be true\"\n",
+            "arguments {\n",
+            "  enabled: Bool\n",
+            "  require enabled, \"enabled must be true\"\n",
+            "}\n",
             "let vpc = aws.ec2.Vpc {}\n",
             "let observed = read aws.ec2.Vpc { id = vpc.id }\n",
             "let ready = wait vpc {\n",
