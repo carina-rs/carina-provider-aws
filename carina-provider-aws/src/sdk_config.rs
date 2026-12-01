@@ -355,7 +355,8 @@ mod tests {
         use aws_credential_types::provider::ProvideCredentials;
 
         let mock = winterbaume_core::MockAws::builder().build();
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let expected = mock
             .credentials_provider()
             .provide_credentials()

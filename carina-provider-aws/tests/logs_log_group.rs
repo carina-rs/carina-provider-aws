@@ -53,9 +53,6 @@ impl carina_core::provider::ProviderFactory for AwsccLogGroupFixture {
     fn display_name(&self) -> &str {
         "Pinned AWSCC log-group schema fixture"
     }
-    fn provider_config_attribute_types(&self) -> carina_core::schema::ValidatedConfigSchema {
-        Default::default()
-    }
     fn validate_config(
         &self,
         _: &carina_core::provider::CanonicalProviderConfigAttributes,
@@ -79,7 +76,7 @@ impl carina_core::provider::ProviderFactory for AwsccLogGroupFixture {
     fn schema_witness(&self) -> carina_core::schema::ValidatedProviderSchemaWitness {
         carina_core::schema::ValidatedProviderSchemaWitness::new(
             self.schemas(),
-            self.provider_config_attribute_types(),
+            Default::default(),
             Default::default(),
             vec![],
         )
@@ -139,7 +136,7 @@ fn logs_log_group_name_typed_references_pass_in_both_provider_directions() {
         let parsed =
             carina_core::parser::parse_file(&source, Path::new("logs-cross-provider.crn"), context)
                 .expect("parse cross-provider LogGroup reference");
-        let result = carina_core::validation::validate_resources(
+        let result = carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string(), "awscc".to_string()]),
@@ -155,7 +152,7 @@ fn logs_log_group_name_typed_references_pass_in_both_provider_directions() {
             snapshot.schema_registry(),
             context,
         );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &parsed,
             snapshot.schema_registry(),
             context,
@@ -320,7 +317,7 @@ fn logs_log_group_name_rejects_an_unrelated_typed_string_reference() {
     let context = snapshot.provider_context();
     let parsed = carina_core::parser::parse_file(source, Path::new("logs-typed-name.crn"), context)
         .expect("parse typed log group name fixture");
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         &parsed,
         snapshot.schema_registry(),
         &HashSet::from(["aws".to_string()]),
@@ -333,7 +330,7 @@ fn logs_log_group_name_rejects_an_unrelated_typed_string_reference() {
         snapshot.schema_registry(),
         context,
     );
-    let configuration = carina_core::config_loader::load_buffer_configuration(
+    let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
         &parsed,
         snapshot.schema_registry(),
         context,
@@ -369,7 +366,7 @@ fn logs_log_group_examples_and_acceptance_fixtures_validate() {
         let source = std::fs::read_to_string(&path).expect("read log group fixture");
         let parsed = carina_core::parser::parse_file(&source, &path, context)
             .unwrap_or_else(|error| panic!("{fixture}: {error}"));
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),

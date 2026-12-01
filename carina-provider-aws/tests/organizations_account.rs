@@ -254,7 +254,7 @@ fn organizations_account_email_reference_types_require_annotation_or_matching_ou
             context,
         )
         .expect("parse Organizations email reference fixture");
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),
@@ -267,7 +267,7 @@ fn organizations_account_email_reference_types_require_annotation_or_matching_ou
             snapshot.schema_registry(),
             context,
         );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &parsed,
             snapshot.schema_registry(),
             context,
@@ -338,7 +338,7 @@ fn organizations_account_reference_types_keep_role_names_nominal_and_defer_accou
             context,
         )
         .expect("parse Organizations reference fixture");
-        let result = carina_core::validation::validate_resources(
+        let result = carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),
@@ -352,7 +352,7 @@ fn organizations_account_reference_types_keep_role_names_nominal_and_defer_accou
             snapshot.schema_registry(),
             context,
         );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &parsed,
             snapshot.schema_registry(),
             context,

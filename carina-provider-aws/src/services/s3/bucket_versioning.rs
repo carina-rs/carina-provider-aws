@@ -263,7 +263,7 @@ mod tests {
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = output.clone();
         let session = carina_core::provider::ProviderPlan::state_only()
-            .session_builder("aws", None, None)
+            .test_session_builder("aws", None, None)
             .with_diagnostic_sink(move |event| {
                 assert_eq!(event.severity(), EventLevel::Warn);
                 assert!(event.diagnostic().is_some());
@@ -293,7 +293,8 @@ mod tests {
 
     #[test]
     fn object_lock_invalid_bucket_state_allows_versioning_teardown_to_continue() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         finish_s3_bucket_versioning_suspend(
             &ProviderDiagnostics::from_session(&session),
             versioning_id(),
@@ -308,7 +309,8 @@ mod tests {
 
     #[test]
     fn unrelated_invalid_bucket_state_still_fails_versioning_teardown() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let error = finish_s3_bucket_versioning_suspend(
             &ProviderDiagnostics::from_session(&session),
             versioning_id(),

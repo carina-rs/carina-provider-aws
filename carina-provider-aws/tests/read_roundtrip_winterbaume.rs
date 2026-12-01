@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 use carina_core::differ::{Diff, Orphans, PlanPriorStates, create_plan};
 use carina_core::effect::Effect;
 use carina_core::provider::{
-    AppliedIdentifier, CreateRequest, HostCreateFailure as CreateFailure,
-    HostCreateOutcome as CreateOutcome, NestedWriteOnlyRecord, NoopNormalizer, PersistedAttributes,
-    Provider, ProviderFactory, ProviderNormalizer, RawSavedAttrs, ReadRequest, UpdateRequest,
+    AppliedIdentifier, CreateRequest, HostCreateFailure as CreateFailure, NestedWriteOnlyRecord,
+    NoopNormalizer, PersistedAttributes, Provider, ProviderNormalizer, RawSavedAttrs, ReadRequest,
+    UpdateRequest,
 };
 use carina_core::replacement::{create_permit_for_test, update_permit_for_test};
 use carina_core::resource::{
@@ -25,9 +25,7 @@ use carina_core::resource::{
     Value, into_plan_input_current_map,
 };
 use carina_core::schema::{SchemaKind, SchemaRegistry};
-use carina_provider_aws::{
-    AwsNormalizer, AwsProvider, AwsProviderFactory, BoundedSdkConfig, test_existing_state,
-};
+use carina_provider_aws::{AwsNormalizer, AwsProvider, BoundedSdkConfig, test_existing_state};
 use indexmap::IndexMap;
 use winterbaume_core::{
     MockAws, MockRequest, MockResponse, MockService, StatefulService, default_account_id,
@@ -239,8 +237,10 @@ async fn assert_no_diff_with_nested_write_only(
     )
     .lift(&registry);
     let request = create_transport_request_for_test(desired.clone()).await;
-    let accepted = carina_core::executor::AcceptedRequest::from_create_request(&request);
-    let sent_desired = accepted.sent_desired_attributes(&desired);
+    let accepted = carina_core::executor::AcceptedRequest::from_create_permit_for_test(
+        &create_permit_for_test(request),
+    );
+    let sent_desired = accepted.sent_desired_attributes();
     let explicit = carina_core::explicit::build_from_resource_for_stored_values_after_send(
         &desired,
         None,
@@ -262,15 +262,13 @@ async fn create_request_for_test(resource: Resource) -> CreateRequest {
             let module_gate =
                 carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
             let schemas = schema_registry();
-            let factories: Vec<Box<dyn ProviderFactory>> = vec![Box::new(AwsProviderFactory)];
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &factories,
                 &schemas,
                 type_checks,
             );
@@ -290,14 +288,16 @@ async fn create_transport_request_for_test(resource: Resource) -> CreateRequest 
             let module_gate =
                 carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
             // These fixtures exercise transport/read-back with raw SDK spellings.
-            let schemas =
-                carina_core::test_utils::preparation_schemas(&resource.id, SchemaKind::Resource);
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let schemas = carina_core::test_utils::preparation_schemas_with_attributes(
+                &resource.id,
+                SchemaKind::Resource,
+                &resource.attributes,
+            );
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &NoopNormalizer,
-                &[],
                 &schemas,
                 type_checks,
             );
@@ -312,14 +312,16 @@ async fn create_transport_request_for_test(resource: Resource) -> CreateRequest 
 async fn create_outcome_for_test(
     provider: &Arc<AwsProvider>,
     request: CreateRequest,
-) -> Result<CreateOutcome, CreateFailure> {
+) -> Result<carina_core::executor::CreateWriteback, CreateFailure> {
     let boundary = carina_core::test_utils::provider_text::boundary_with_components(
         Box::new(Arc::clone(provider)),
         Box::new(AwsNormalizer),
         &schema_registry(),
     );
-    let (create, _cancellation) =
-        carina_core::executor::dispatch_create(&boundary, create_permit_for_test(request));
+    let (create, _cancellation) = carina_core::executor::dispatch_create_for_writeback(
+        &boundary,
+        create_permit_for_test(request),
+    );
     create.await
 }
 
@@ -327,10 +329,9 @@ async fn create_state_for_test(
     provider: &Arc<AwsProvider>,
     request: CreateRequest,
 ) -> Result<SnapshotState, CreateFailure> {
-    let accepted = carina_core::executor::AcceptedRequest::from_create_request(&request);
     create_outcome_for_test(provider, request)
         .await
-        .map(|outcome| carina_core::executor::complete_create_for_writeback(outcome, accepted).0)
+        .map(|outcome| outcome.state)
 }
 
 async fn normalize_desired_for_test(mut resource: Resource) -> Resource {
@@ -367,15 +368,13 @@ async fn update_request_for_test(
             let module_gate =
                 carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
             let schemas = schema_registry();
-            let factories: Vec<Box<dyn ProviderFactory>> = vec![Box::new(AwsProviderFactory)];
             let fixture_normalizer =
                 carina_core::test_utils::provider_text::normalizer("aws", Box::new(AwsNormalizer));
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &fixture_normalizer,
-                &factories,
                 &schemas,
                 type_checks,
             );

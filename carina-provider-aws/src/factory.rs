@@ -26,25 +26,6 @@ impl ProviderFactory for AwsProviderFactory {
         "AWS provider"
     }
 
-    fn provider_config_attribute_types(&self) -> ValidatedConfigSchema {
-        let mut types = BTreeMap::new();
-        types.insert("region".to_string(), carina_aws_types::aws_region());
-        types.insert(
-            "allowed_account_ids".to_string(),
-            carina_core::schema::AttributeType::unordered_list(
-                carina_core::schema::AttributeType::string(),
-            ),
-        );
-        types.insert(
-            "forbidden_account_ids".to_string(),
-            carina_core::schema::AttributeType::unordered_list(
-                carina_core::schema::AttributeType::string(),
-            ),
-        );
-        types.insert("assume_role".to_string(), assume_role_attribute_type());
-        ValidatedConfigSchema::validate(types).expect("AWS provider config schema must be valid")
-    }
-
     fn validate_config(
         &self,
         attributes: &CanonicalProviderConfigAttributes,
@@ -78,13 +59,7 @@ impl ProviderFactory for AwsProviderFactory {
         // factories the constructed-fresh shape is enough.
         use crate::services::sts::account_guard::extract_string_list;
         use crate::services::sts::assume_role::extract_assume_role;
-        let Some(config) = session.configuration() else {
-            return Box::pin(async {
-                Err(ProviderError::invalid_input(
-                    "AWS provider configuration is required",
-                ))
-            });
-        };
+        let config = session.configuration();
         let attributes = config.attributes();
         let region = carina_core::utils::extract_region_from_attrs(attributes, "ap-northeast-1");
         let allowed = extract_string_list(attributes.get("allowed_account_ids"));
@@ -117,6 +92,7 @@ impl ProviderFactory for AwsProviderFactory {
     fn create_normalizer(
         &self,
         _session: &ProviderSession,
+        _initialize_outcome: InitializeOutcomeMint,
     ) -> BoxFuture<'_, ProviderResult<Box<dyn ProviderNormalizer>>> {
         Box::pin(async { Ok(Box::new(AwsNormalizer) as Box<dyn ProviderNormalizer>) })
     }
@@ -141,6 +117,26 @@ impl ProviderFactory for AwsProviderFactory {
             carina_aws_types::region_completions("aws"),
         )])
     }
+}
+
+/// Configuration declaration owned by the aggregate provider schema witness.
+pub(crate) fn provider_config_schema() -> ValidatedConfigSchema {
+    let mut types = BTreeMap::new();
+    types.insert("region".to_string(), carina_aws_types::aws_region());
+    types.insert(
+        "allowed_account_ids".to_string(),
+        carina_core::schema::AttributeType::unordered_list(
+            carina_core::schema::AttributeType::string(),
+        ),
+    );
+    types.insert(
+        "forbidden_account_ids".to_string(),
+        carina_core::schema::AttributeType::unordered_list(
+            carina_core::schema::AttributeType::string(),
+        ),
+    );
+    types.insert("assume_role".to_string(), assume_role_attribute_type());
+    ValidatedConfigSchema::validate(types).expect("AWS provider config schema must be valid")
 }
 
 /// Schema for the provider-level `assume_role` block. Mirrors the
@@ -177,8 +173,9 @@ mod tests {
     #[test]
     fn region_config_canonicalizes_api_spelling() {
         let factory = AwsProviderFactory;
-        let config = factory
-            .provider_config_attribute_types()
+        let witness = factory.schema_witness();
+        let config = witness
+            .config()
             .rootless_type("region")
             .expect("region provider config type");
         let region = config

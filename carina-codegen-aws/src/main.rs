@@ -392,6 +392,7 @@ fn input_rule_code(rule: &carina_core::schema::InputRule) -> String {
     let predicate = match predicate {
         InputPredicate::Present => "Present".to_string(),
         InputPredicate::Absent => "Absent".to_string(),
+        InputPredicate::Secret => "Secret".to_string(),
         InputPredicate::Equals(literal) => format!("Equals({})", input_literal_code(literal)),
         InputPredicate::Length { min, max } => format!("Length {{ min: {min:?}, max: {max:?} }}"),
         InputPredicate::AllowedChars(set) => format!("AllowedChars({})", charset(set)),

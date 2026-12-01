@@ -686,6 +686,8 @@ fn value_has_scalar(value: &Value) -> bool {
         Value::Concrete(ConcreteValue::List(values)) => values.iter().any(value_has_scalar),
         Value::Concrete(ConcreteValue::Map(values)) => values.values().any(value_has_scalar),
         Value::Deferred(_) => false,
+        Value::Reference(payload) => match *payload {},
+        Value::Conversion(payload) => match *payload {},
     }
 }
 
@@ -1025,6 +1027,8 @@ fn sample_markers(value: &Value, markers: &mut Vec<String>) {
             markers.push(format!("{value:?}"));
         }
         Value::Deferred(_) => panic!("send-contract samples must be concrete"),
+        Value::Reference(payload) => match *payload {},
+        Value::Conversion(payload) => match *payload {},
     }
 }
 
@@ -1220,18 +1224,15 @@ async fn prepare_create_for_capture(
             .expect("capture fixture references should resolve");
             let gate = carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
             let schemas = crate::schemas::schema_registry();
-            let factories: Vec<Box<dyn carina_core::provider::ProviderFactory>> =
-                vec![Box::new(crate::AwsProviderFactory)];
             let fixture_normalizer = carina_core::test_utils::provider_text::normalizer(
                 "aws",
                 Box::new(crate::AwsNormalizer),
             );
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 bindings,
                 &gate,
                 &[],
                 &fixture_normalizer,
-                &factories,
                 &schemas,
                 type_checks,
             );
@@ -1694,7 +1695,7 @@ async fn native_create_preparation_rejects_sqs_and_nat_cross_field_conflicts_bef
                     Box::new(crate::AwsNormalizer),
                     &provider.schema_registry,
                 );
-                let (create, _cancellation) = carina_core::executor::dispatch_create(
+                let (create, _cancellation) = carina_core::executor::dispatch_create_for_writeback(
                     &boundary,
                     create_permit_for_test(request),
                 );
@@ -2289,20 +2290,17 @@ async fn capture_create_and_update_mutations() {
         async |type_checks| {
             let bindings = carina_core::binding_index::ResolvedBindings::default();
             let gate = carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
-            let factories: Vec<Box<dyn carina_core::provider::ProviderFactory>> =
-                vec![Box::new(crate::AwsProviderFactory)];
             // Reuse the provider's checked schemas across the matrix; compiling
             // the full registry per attribute consumes the capture timeout.
             let fixture_normalizer = carina_core::test_utils::provider_text::normalizer(
                 "aws",
                 Box::new(crate::AwsNormalizer),
             );
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &gate,
                 &[],
                 &fixture_normalizer,
-                &factories,
                 &provider.schema_registry,
                 type_checks,
             );

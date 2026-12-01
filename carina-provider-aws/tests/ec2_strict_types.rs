@@ -598,7 +598,7 @@ fn ec2_infra_network_shapes_and_existing_id_references_remain_valid() {
         snapshot.provider_context(),
     )
     .unwrap();
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         &parsed,
         snapshot.schema_registry(),
         &HashSet::from(["aws".to_string()]),
@@ -611,7 +611,7 @@ fn ec2_infra_network_shapes_and_existing_id_references_remain_valid() {
         snapshot.schema_registry(),
         snapshot.provider_context(),
     );
-    let configuration = carina_core::config_loader::load_buffer_configuration(
+    let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
         &parsed,
         snapshot.schema_registry(),
         snapshot.provider_context(),
@@ -662,7 +662,7 @@ fn ec2_identified_inputs_require_matching_reference_identities() {
             snapshot.provider_context(),
         )
         .unwrap();
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),
@@ -675,7 +675,7 @@ fn ec2_identified_inputs_require_matching_reference_identities() {
             snapshot.schema_registry(),
             snapshot.provider_context(),
         );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &parsed,
             snapshot.schema_registry(),
             snapshot.provider_context(),

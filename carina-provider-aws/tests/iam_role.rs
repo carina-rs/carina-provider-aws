@@ -197,7 +197,7 @@ fn iam_role_name_is_nominal_and_path_accepts_string_references() {
         let parsed =
             carina_core::parser::parse_file(&source, Path::new("iam-role-reference.crn"), context)
                 .expect("parse IAM reference fixture");
-        let result = carina_core::validation::validate_resources(
+        let result = carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),
@@ -211,7 +211,7 @@ fn iam_role_name_is_nominal_and_path_accepts_string_references() {
             snapshot.schema_registry(),
             context,
         );
-        let configuration = carina_core::config_loader::load_buffer_configuration(
+        let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
             &parsed,
             snapshot.schema_registry(),
             context,
@@ -232,7 +232,7 @@ fn iam_role_name_is_nominal_and_path_accepts_string_references() {
             let error = result.expect_err("plain String references must not satisfy Role.Name");
             let error = match error {
                 carina_core::validation::ResourceRefTypeValidationError::Validation(message) => {
-                    message
+                    message.to_string()
                 }
                 carina_core::validation::ResourceRefTypeValidationError::AnalysisInvariant(
                     error,
@@ -271,7 +271,7 @@ fn iam_role_examples_and_acceptance_fixtures_validate() {
         let source = std::fs::read_to_string(&path).expect("read IAM fixture");
         let parsed = carina_core::parser::parse_file(&source, &path, context)
             .unwrap_or_else(|error| panic!("{fixture}: {error}"));
-        carina_core::validation::validate_resources(
+        carina_core::test_utils::legacy_validate_resources(
             &parsed,
             snapshot.schema_registry(),
             &HashSet::from(["aws".to_string()]),

@@ -11,8 +11,8 @@ use carina_aws_types::sdk::s3::types::{
 };
 use carina_core::executor::delete_permit_for_test;
 use carina_core::provider::{
-    AppliedIdentifier, CreateRequest, HostCreateFailure as CreateFailure,
-    HostCreateOutcome as CreateOutcome, NoopNormalizer, Provider, ReadRequest, UpdateRequest,
+    AppliedIdentifier, CreateRequest, HostCreateFailure as CreateFailure, NoopNormalizer, Provider,
+    ReadRequest, UpdateRequest,
 };
 use carina_core::replacement::{create_permit_for_test, update_permit_for_test};
 use carina_core::resource::{
@@ -115,23 +115,27 @@ fn schema_registry() -> carina_core::schema::SchemaRegistry {
 }
 
 async fn create_transport_request_for_test(resource: Resource) -> CreateRequest {
+    // Exercise provider decoding with the raw transport fixture values.
+    let schemas = carina_core::test_utils::preparation_schemas_with_attributes(
+        &resource.id,
+        carina_core::schema::SchemaKind::Resource,
+        &resource.attributes,
+    );
+    create_request_with_schemas(resource, schemas).await
+}
+
+async fn create_request_with_schemas(resource: Resource, schemas: SchemaRegistry) -> CreateRequest {
     carina_core::validation::deferred_types::with_session_for_test_async(
         &carina_core::parser::LoadedProviderContext::empty_for_test(),
         async |type_checks| {
             let bindings = carina_core::binding_index::ResolvedBindings::default();
             let module_gate =
                 carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
-            // Exercise provider decoding with the raw transport fixture values.
-            let schemas = carina_core::test_utils::preparation_schemas(
-                &resource.id,
-                carina_core::schema::SchemaKind::Resource,
-            );
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &NoopNormalizer,
-                &[],
                 &schemas,
                 type_checks,
             );
@@ -146,14 +150,16 @@ async fn create_transport_request_for_test(resource: Resource) -> CreateRequest 
 async fn create_outcome_for_test(
     provider: &Arc<AwsProvider>,
     request: CreateRequest,
-) -> Result<CreateOutcome, CreateFailure> {
+) -> Result<carina_core::executor::CreateWriteback, CreateFailure> {
     let boundary = carina_core::test_utils::provider_text::boundary_with_components(
         Box::new(Arc::clone(provider)),
         Box::new(carina_provider_aws::AwsNormalizer),
         &carina_provider_aws::schemas::schema_registry(),
     );
-    let (create, _cancellation) =
-        carina_core::executor::dispatch_create(&boundary, create_permit_for_test(request));
+    let (create, _cancellation) = carina_core::executor::dispatch_create_for_writeback(
+        &boundary,
+        create_permit_for_test(request),
+    );
     create.await
 }
 
@@ -161,10 +167,9 @@ async fn create_state_for_test(
     provider: &Arc<AwsProvider>,
     request: CreateRequest,
 ) -> Result<SnapshotState, CreateFailure> {
-    let accepted = carina_core::executor::AcceptedRequest::from_create_request(&request);
     create_outcome_for_test(provider, request)
         .await
-        .map(|outcome| carina_core::executor::complete_create_for_writeback(outcome, accepted).0)
+        .map(|outcome| outcome.state)
 }
 
 async fn update_request_for_test(
@@ -179,19 +184,16 @@ async fn update_request_for_test(
             let module_gate =
                 carina_core::executor::ModuleConstraintGate::from_live_compositions(&[]);
             let schemas = schema_registry();
-            let factories: Vec<Box<dyn carina_core::provider::ProviderFactory>> =
-                vec![Box::new(carina_provider_aws::AwsProviderFactory)];
             carina_core::value::canonicalize_normalized_resources_with_schemas(
                 std::slice::from_mut(&mut resource),
                 &schemas,
             )
             .expect("test provider/state values should canonicalize for update preparation");
-            let preparation = carina_core::executor::ProviderPreparationContext::new(
+            let preparation = carina_core::executor::ProviderPreparationContext::for_test(
                 &bindings,
                 &module_gate,
                 &[],
                 &NoopNormalizer,
-                &factories,
                 &schemas,
                 type_checks,
             );
@@ -368,7 +370,7 @@ async fn host_canonicalizes_dsl_enum_identifiers_before_create() {
         &registry,
     )
     .expect("host should resolve authored enum identifiers");
-    let request = create_transport_request_for_test(resource).await;
+    let request = create_request_with_schemas(resource, registry).await;
 
     let _state = create_state_for_test(&provider, request)
         .await

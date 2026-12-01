@@ -19,7 +19,7 @@ fn validate_source(source: &str, registry: SchemaRegistry, expected_resources: u
         parsed.resources.len() + parsed.data_sources.len(),
         expected_resources
     );
-    carina_core::validation::validate_resources(
+    carina_core::test_utils::legacy_validate_resources(
         &parsed,
         snapshot.schema_registry(),
         &HashSet::from(["aws".into()]),
@@ -32,7 +32,7 @@ fn validate_source(source: &str, registry: SchemaRegistry, expected_resources: u
         snapshot.schema_registry(),
         context,
     );
-    let configuration = carina_core::config_loader::load_buffer_configuration(
+    let configuration = carina_core::test_utils::load_canonical_buffer_configuration(
         &parsed,
         snapshot.schema_registry(),
         context,

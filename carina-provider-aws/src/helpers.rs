@@ -2041,7 +2041,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_does_not_resend_non_idempotent_timeout() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::new(MockFailure::Timeout);
 
@@ -2054,7 +2055,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_resends_readonly_timeout() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::new(MockFailure::Timeout);
 
@@ -2069,7 +2071,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_does_not_retry_construction_failure() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::new(MockFailure::Construction);
 
@@ -2088,7 +2091,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_does_not_resend_non_idempotent_response_error() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::new(MockFailure::Response);
 
@@ -2109,7 +2113,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_applies_the_same_token_to_every_rebuilt_request() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::new(MockFailure::Timeout);
         let seen_tokens = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -2137,7 +2142,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_keeps_maybe_sent_after_throttling_exhaustion() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::scripted([
             MockFailure::Timeout,
@@ -2208,7 +2214,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_resends_rejected_throttling() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::new(MockFailure::Service {
             code: "RequestLimitExceeded",
@@ -2224,7 +2231,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_retry_preserves_s3_operation_aborted_carve_out() {
-        let session = carina_core::provider::ProviderPlan::state_only().session("aws", None, None);
+        let session =
+            carina_core::provider::ProviderPlan::state_only().test_session("aws", None, None);
         let diagnostics = carina_plugin_sdk::ProviderDiagnostics::from_session(&session);
         let call = MockCall::new(MockFailure::Service {
             code: "OperationAborted",
