@@ -490,7 +490,9 @@ mod tests {
     }
 
     fn secret(value: Value) -> Value {
-        Value::Deferred(DeferredValue::Secret(Box::new(value).into()))
+        Value::Deferred(DeferredValue::Secret(
+            carina_core::resource::SecretPayload::from_observation(value),
+        ))
     }
 
     fn reference(attribute: &str) -> Value {
@@ -570,9 +572,10 @@ mod tests {
                     attributes: ConfigurationAttributes::new(),
                     default_tags: ConfigurationAttributes::from(IndexMap::from([(
                         "unrelated",
-                        Value::Concrete(ConcreteValue::Duration(std::time::Duration::from_secs(
-                            u64::MAX,
-                        ))),
+                        carina_core::resource::PublicValue::admit(Value::Concrete(
+                            ConcreteValue::Duration(std::time::Duration::from_secs(u64::MAX)),
+                        ))
+                        .expect("public fixture value"),
                     )])),
                     source: None,
                     version: None,
@@ -619,7 +622,10 @@ mod tests {
                     configs[0]
                         .default_tags
                         .public_value_map()
-                        .expect("literal default-tag keys"),
+                        .expect("literal default-tag keys")
+                        .into_iter()
+                        .map(|(key, value)| (key, value.into_value()))
+                        .collect(),
                 ));
                 let known_tags = tags
                     .knowledge(&carina_core::resource::knowledge::KnowledgeContext::validation())

@@ -1738,7 +1738,9 @@ mod tests {
 
     fn secret_snapshot() -> SnapshotValue {
         carina_core::value::redact_secrets_in_value(&Value::Deferred(DeferredValue::Secret(
-            Box::new(Value::Concrete(ConcreteValue::String("historical".into()))).into(),
+            carina_core::resource::SecretPayload::from_observation(Value::Concrete(
+                ConcreteValue::String("historical".into()),
+            )),
         )))
         .expect("secret fixture should redact")
     }
@@ -1986,7 +1988,9 @@ mod tests {
     #[test]
     fn sqs_cross_field_validation_accepts_unknown_and_deferred_values() {
         let unknown = plan_time_unknown();
-        let deferred = Value::Deferred(DeferredValue::Secret(Box::new(string("opaque")).into()));
+        let deferred = Value::Deferred(DeferredValue::Secret(
+            carina_core::resource::SecretPayload::from_observation(string("opaque")),
+        ));
         for opaque in [unknown, deferred] {
             for fifo in [false, true] {
                 assert_valid_cross_field_inputs(vec![
@@ -2055,7 +2059,11 @@ mod tests {
                 ("redrive_permission", string("byQueue")),
                 (
                     "source_queue_arns",
-                    Value::Deferred(DeferredValue::Secret(Box::new(source_queue_arns(0)).into())),
+                    Value::Deferred(DeferredValue::Secret(
+                        carina_core::resource::SecretPayload::from_observation(source_queue_arns(
+                            0,
+                        )),
+                    )),
                 ),
             ]),
         )]);

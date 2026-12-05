@@ -1507,7 +1507,9 @@ fn nested_integer_preflight_preserves_long_values_and_deferred_fields() {
                         Value::Concrete(ConcreteValue::Map(IndexMap::from([(
                             "days".into(),
                             Value::Deferred(DeferredValue::Secret(
-                                Box::new(Value::Concrete(ConcreteValue::Int(i64::MAX))).into(),
+                                carina_core::resource::SecretPayload::from_observation(
+                                    Value::Concrete(ConcreteValue::Int(i64::MAX)),
+                                ),
                             )),
                         )]))),
                     ),
@@ -1784,7 +1786,9 @@ async fn sqs_tags_only_update_preserves_unconsumed_fifo_secret_hashes() {
         from.attributes.insert(
             attribute.into(),
             carina_core::value::redact_secrets_in_value(&Value::Deferred(DeferredValue::Secret(
-                Box::new(resource.get_attr(attribute).unwrap().clone()).into(),
+                carina_core::resource::SecretPayload::from_observation(
+                    resource.get_attr(attribute).unwrap().clone(),
+                ),
             )))
             .expect("FIFO create-only secret should persist as a hash"),
         );
@@ -1844,7 +1848,9 @@ async fn sqs_update_rejects_fifo_conflicts_after_deferred_inputs_resolve_before_
     for fifo in [
         Value::resource_ref("settings", "fifo_queue", vec![]).resolve_root_for_test(),
         Value::Deferred(DeferredValue::Secret(
-            Box::new(Value::Concrete(ConcreteValue::Bool(false))).into(),
+            carina_core::resource::SecretPayload::from_observation(Value::Concrete(
+                ConcreteValue::Bool(false),
+            )),
         )),
     ] {
         let desired = Resource::with_provider("aws", "sqs.Queue", "resolved-queue", None)
@@ -1960,15 +1966,15 @@ async fn acm_tag_update_does_not_restore_outputs_omitted_by_final_read_back() {
         ]),
     )
     .to_snapshot();
-    let options_snapshot =
-        carina_core::value::redact_secrets_in_value(&Value::Deferred(DeferredValue::Secret(
-            Box::new(Value::Concrete(ConcreteValue::Map(IndexMap::from([(
+    let options_snapshot = carina_core::value::redact_secrets_in_value(&Value::Deferred(
+        DeferredValue::Secret(carina_core::resource::SecretPayload::from_observation(
+            Value::Concrete(ConcreteValue::Map(IndexMap::from([(
                 "certificate_transparency_logging_preference".into(),
                 string("ENABLED"),
-            )]))))
-            .into(),
-        )))
-        .expect("persisted create-only options");
+            )]))),
+        )),
+    ))
+    .expect("persisted create-only options");
     from.attributes
         .insert("options".into(), options_snapshot.clone());
     let patch = UpdatePatch {
@@ -2062,10 +2068,11 @@ async fn organizations_account_tag_update_preserves_unused_secret_role_snapshot(
         ]),
     )
     .to_snapshot();
-    let role_snapshot = carina_core::value::redact_secrets_in_value(&Value::Deferred(
-        DeferredValue::Secret(Box::new(string("Role")).into()),
-    ))
-    .expect("persisted secret role name");
+    let role_snapshot =
+        carina_core::value::redact_secrets_in_value(&Value::Deferred(DeferredValue::Secret(
+            carina_core::resource::SecretPayload::from_observation(string("Role")),
+        )))
+        .expect("persisted secret role name");
     from.attributes
         .insert("role_name".into(), role_snapshot.clone());
     let patch = UpdatePatch {

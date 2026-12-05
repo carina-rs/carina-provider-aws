@@ -897,7 +897,9 @@ mod tests {
         from.attributes.insert(
             "token".into(),
             carina_core::value::redact_secrets_in_value(&Value::Deferred(DeferredValue::Secret(
-                Box::new(Value::Concrete(ConcreteValue::String("old-secret".into()))).into(),
+                carina_core::resource::SecretPayload::from_observation(Value::Concrete(
+                    ConcreteValue::String("old-secret".into()),
+                )),
             )))
             .expect("secret fixture should redact"),
         );

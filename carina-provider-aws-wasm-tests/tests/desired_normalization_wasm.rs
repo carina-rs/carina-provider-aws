@@ -31,7 +31,9 @@ fn string(value: &str) -> Value {
 }
 
 fn secret(value: Value) -> Value {
-    Value::Deferred(DeferredValue::Secret(Box::new(value).into()))
+    Value::Deferred(DeferredValue::Secret(
+        carina_core::resource::SecretPayload::from_observation(value),
+    ))
 }
 
 fn reference(attribute: &str) -> Value {
@@ -136,7 +138,8 @@ async fn guest_normalizer() -> (
         name: "aws".into(),
         attributes: ConfigurationAttributes::from(IndexMap::from([(
             "region",
-            string("us-east-1"),
+            carina_core::resource::PublicValue::admit(string("us-east-1"))
+                .expect("public fixture value"),
         )])),
         default_tags: ConfigurationAttributes::new(),
         source: None,
