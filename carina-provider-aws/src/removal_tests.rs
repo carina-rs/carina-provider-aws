@@ -346,7 +346,7 @@ async fn subnet_hostname_reset_decodes_historical_context_only_when_needed() {
         from.attributes.insert(
             "ipv6_native".into(),
             carina_core::value::redact_secrets_in_value(&Value::Deferred(DeferredValue::Secret(
-                Box::new(boolean(true)).into(),
+                carina_core::resource::SecretPayload::from_observation(boolean(true)),
             )))
             .unwrap(),
         );

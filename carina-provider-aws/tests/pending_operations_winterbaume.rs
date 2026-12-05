@@ -3124,7 +3124,9 @@ async fn permanent_update_read_back_error_finishes_partial_on_initial_step_and_p
                 "domain_name".into(),
                 carina_core::value::redact_secrets_in_value(&Value::Deferred(
                     carina_core::resource::DeferredValue::Secret(
-                        Box::new(string("example.com")).into(),
+                        carina_core::resource::SecretPayload::from_observation(string(
+                            "example.com",
+                        )),
                     ),
                 ))
                 .expect("persisted secret domain name"),
@@ -3462,7 +3464,9 @@ async fn update_read_back_recovers_or_finishes_partial_without_replaying_mutatio
                 "domain_name".into(),
                 carina_core::value::redact_secrets_in_value(&Value::Deferred(
                     carina_core::resource::DeferredValue::Secret(
-                        Box::new(string("example.com")).into(),
+                        carina_core::resource::SecretPayload::from_observation(string(
+                            "example.com",
+                        )),
                     ),
                 ))
                 .expect("persisted secret domain name"),
