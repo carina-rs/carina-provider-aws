@@ -782,20 +782,16 @@ mod tests {
 
     #[test]
     fn unknown_san_survives_known_apex_removal() {
-        use carina_core::resource::{ApplyTimeUnknown, absolute_binding_address_for_test};
+        use carina_core::resource::{ApplyTimeUnknown, PendingReRead};
 
         let mut resource = Resource::with_provider("aws", "acm.Certificate", "unknown-san", None);
-        let binding = absolute_binding_address_for_test("peer");
+        let unknown = ApplyTimeUnknown::PendingReRead(PendingReRead::not_found());
         resource.set_attr("domain_name", string("example.com"));
         resource.set_attr(
             "subject_alternative_names",
             Value::Concrete(ConcreteValue::List(vec![
                 string("EXAMPLE.COM."),
-                Value::Deferred(DeferredValue::Unknown(
-                    ApplyTimeUnknown::UpstreamAllExports {
-                        binding: binding.clone(),
-                    },
-                )),
+                Value::Deferred(DeferredValue::Unknown(unknown.clone())),
                 string("WWW.EXAMPLE.COM."),
             ])),
         );
@@ -807,16 +803,10 @@ mod tests {
         else {
             panic!("expected normalized SAN list");
         };
-        let [
-            Value::Deferred(DeferredValue::Unknown(ApplyTimeUnknown::UpstreamAllExports {
-                binding: actual,
-            })),
-            known,
-        ] = names.as_slice()
-        else {
+        let [Value::Deferred(DeferredValue::Unknown(actual)), known] = names.as_slice() else {
             panic!("the unknown SAN must precede the canonical known SAN");
         };
-        assert_eq!(actual, &binding);
+        assert_eq!(actual, &unknown);
         assert_eq!(known, &string("www.example.com"));
     }
 
