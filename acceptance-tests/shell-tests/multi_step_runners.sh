@@ -1,10 +1,13 @@
 #!/bin/bash
 # Exercise multi-step runner control flow with stubbed helpers and credentials.
 # No AWS profile, AWS CLI, cargo, or real carina invocation is needed.
+# Optional arguments: suite substring, exact failure scenario.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SUITE_FILTER="${1:-}"
+SCENARIO_FILTER="${2:-}"
 TEST_TMP="$(mktemp -d)"
 trap 'rm -rf "$TEST_TMP"' EXIT
 export TEST_TMP
@@ -14,10 +17,18 @@ cat > "$TEST_TMP/acceptance-tests/shared/_helpers.sh" <<'STUB'
 CARINA_BIN="$TEST_TMP/carina-stub"
 INJECTION_INDEX=0
 REGISTRATION_INDEX=0
+SWAP_INDEX=0
 
 inject_provider_source() {
     if [ -z "${ACTIVE_WORK_DIR:-}" ]; then
         echo attempt >> "$CASE_LOG"
+        SWAP_INDEX=0
+    elif [ "$FAIL_AT" = restore ] || [ "$FAIL_AT" = restore_swap ]; then
+        SWAP_INDEX=$((SWAP_INDEX + 1))
+        echo "swap$SWAP_INDEX" >> "$CASE_LOG"
+        if [ "$FAIL_AT" = restore_swap ] && [ "$SWAP_INDEX" -eq 2 ]; then
+            return 1
+        fi
     fi
     if [ "$FAIL_AT" = injection ] || \
        { [ "$FAIL_AT" = swap ] && [ -n "${ACTIVE_WORK_DIR:-}" ]; }; then
@@ -58,7 +69,19 @@ echo "$1" >> "$CASE_LOG"
 case "$1" in
     init) [ "$FAIL_AT" != init ] ;;
     apply) [ "$FAIL_AT" != apply ] && [ "$FAIL_AT" != cleanup ] ;;
-    plan) [ "$FAIL_AT" != plan ] ;;
+    plan)
+        if [ "$FAIL_AT" = restore ] || [ "$FAIL_AT" = restore_swap ]; then
+            index=0
+            [ ! -f .plan-index ] || index=$(<.plan-index)
+            index=$((index + 1))
+            echo "$index" > .plan-index
+            if [ "$index" -eq 2 ]; then
+                echo "resource type 'aws.ec2.Vpc' does not support create_before_destroy: the replacement cannot coexist with the original" >&2
+                exit 1
+            fi
+        fi
+        [ "$FAIL_AT" != plan ]
+        ;;
     destroy) [ "$FAIL_AT" != cleanup ] ;;
     *) echo "Unexpected carina command: $*" >&2; exit 64 ;;
 esac
@@ -72,38 +95,66 @@ fail() {
 }
 
 for suite in tag_deletion in_place_update create_before_destroy; do
+    [ -z "$SUITE_FILTER" ] || [[ "$suite" == *"$SUITE_FILTER"* ]] || continue
     runner_dir="$TEST_TMP/acceptance-tests/$suite"
     mkdir -p "$runner_dir"
     # Replace only authentication in the copy; retain the runner's functions,
     # top-level calls, errexit setting, summary, and exit status.
-    sed '/^with_account_creds() {$/,/^}$/c\
-with_account_creds() { "$@"; }\
-' "$SCRIPT_DIR/../$suite/run.sh" > "$runner_dir/run.sh"
+    # shellcheck disable=SC2016
+    awk '
+        /^with_account_creds\(\) \{$/ {
+            print "with_account_creds() { \"$@\"; }"
+            skipping = 1
+            next
+        }
+        skipping && /^\}/ { skipping = 0; next }
+        !skipping { print }
+    ' "$SCRIPT_DIR/../$suite/run.sh" > "$runner_dir/run.sh"
     case "$suite" in
         tag_deletion) expected=10; destroy_attempts=2 ;;
         in_place_update) expected=6; destroy_attempts=4 ;;
         create_before_destroy) expected=3; destroy_attempts=2 ;;
     esac
 
-    for FAIL_AT in injection registration init apply plan swap copy cleanup; do
+    scenarios="injection registration init apply plan swap copy cleanup"
+    [ "$suite" != create_before_destroy ] || scenarios="$scenarios restore restore_swap"
+    for FAIL_AT in $scenarios; do
+        [ -z "$SCENARIO_FILTER" ] || [ "$FAIL_AT" = "$SCENARIO_FILTER" ] || continue
         export FAIL_AT
         export CASE_DIR="$TEST_TMP/$suite-$FAIL_AT"
         export CASE_LOG="$CASE_DIR/commands"
         mkdir -p "$CASE_DIR"
         : > "$CASE_LOG"
+        expected_tests=$expected
+        expected_failed=$expected
+        expected_status=1
+        runner_filter=""
+        case "$FAIL_AT" in
+            restore|restore_swap)
+                # Exercise the real expected-error path without the unrelated
+                # Security Group and ACM replacement assertions.
+                runner_filter=ec2_vpc
+                expected_tests=1
+                expected_failed=1
+                if [ "$FAIL_AT" = restore ]; then
+                    expected_failed=0
+                    expected_status=0
+                fi
+                ;;
+        esac
         status=0
-        bash "$runner_dir/run.sh" > "$CASE_DIR/output" 2>&1 || status=$?
-        [ "$status" -eq 1 ] || fail "expected exit 1, got $status"
-        [ "$(grep -c '^attempt$' "$CASE_LOG")" -eq "$expected" ] || \
+        bash "$runner_dir/run.sh" "$runner_filter" > "$CASE_DIR/output" 2>&1 || status=$?
+        [ "$status" -eq "$expected_status" ] || fail "expected exit $expected_status, got $status"
+        [ "$(grep -c '^attempt$' "$CASE_LOG")" -eq "$expected_tests" ] || \
             fail "did not attempt every test"
-        grep -Eq "^Total: [0-9]+ passed, $expected failed$" "$CASE_DIR/output" || \
+        grep -Eq "^Total: [0-9]+ passed, $expected_failed failed$" "$CASE_DIR/output" || \
             fail "missing summary or incorrect failure count"
 
         case "$FAIL_AT" in
             injection|registration) expected_destroy=0; expected_release=0 ;;
-            init) expected_destroy=0; expected_release=$expected ;;
-            cleanup) expected_destroy=$((expected * destroy_attempts)); expected_release=0 ;;
-            *) expected_destroy=$((expected * destroy_attempts)); expected_release=$expected ;;
+            init) expected_destroy=0; expected_release=$expected_tests ;;
+            cleanup) expected_destroy=$((expected_tests * destroy_attempts)); expected_release=0 ;;
+            *) expected_destroy=$((expected_tests * destroy_attempts)); expected_release=$expected_tests ;;
         esac
         actual_destroy=$(grep -c '^destroy$' "$CASE_LOG" || true)
         actual_release=$(grep -c '^release$' "$CASE_LOG" || true)
@@ -111,6 +162,13 @@ with_account_creds() { "$@"; }\
             fail "expected $expected_destroy cleanup attempts, got $actual_destroy"
         [ "$actual_release" -eq "$expected_release" ] || \
             fail "expected $expected_release registry releases, got $actual_release"
+        case "$FAIL_AT" in
+            restore|restore_swap)
+                expected_commands=$'attempt\ninit\napply\nplan\nswap1\nplan\nswap2\ndestroy\ndestroy\nrelease'
+                [ "$(<"$CASE_LOG")" = "$expected_commands" ] ||
+                    fail "expected step2 swap, expected-error plan, step1 restore, and cleanup in order"
+                ;;
+        esac
         echo "PASS: $suite continues and counts $FAIL_AT failures with cleanup"
     done
 done

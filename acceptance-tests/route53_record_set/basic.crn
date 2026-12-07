@@ -2,6 +2,7 @@
 #
 # Tests: aws.route53.RecordSet creation in an awscc.route53.HostedZone.
 # The aws provider owns the record set; awscc supplies the hosted zone.
+# The hosted zone comes from awscc because the aws provider has no route53 HostedZone resource.
 
 provider aws {
   region = aws.Region.ap_northeast_1
