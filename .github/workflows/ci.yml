@@ -44,6 +44,8 @@ jobs:
         run: bash acceptance-tests/shell-tests/trusted_local_provider.sh
       - name: Test acceptance state helpers
         run: bash acceptance-tests/shell-tests/state_helpers.sh
+      - name: Test multi-step acceptance runners
+        run: bash acceptance-tests/shell-tests/multi_step_runners.sh
       - run: cargo test --no-run
       # Step limits bound test execution (real-time waits); preceding --no-run steps compile so cold caches cannot trip them.
       - run: cargo test

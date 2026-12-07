@@ -152,7 +152,10 @@ swap_crn() {
     local target="$2"
     local injected_dir
     inject_provider_source "$src" injected_dir || return 1
-    cp "$injected_dir/main.crn" "$target/main.crn"
+    if ! cp "$injected_dir/main.crn" "$target/main.crn"; then
+        rm -rf "$injected_dir"
+        return 1
+    fi
     rm -rf "$injected_dir"
 }
 
@@ -171,7 +174,10 @@ run_test() {
 
     local work_dir
     local injected_dir
-    inject_provider_source "$step1" injected_dir || return 1
+    if ! inject_provider_source "$step1" injected_dir; then
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        return 1
+    fi
     if ! register_acceptance_work_dir \
         "tag_deletion/$test_name" "$injected_dir/main.crn" work_dir; then
         rm -rf "$injected_dir"
@@ -210,7 +216,12 @@ run_test() {
     fi
 
     # Swap in step2 config
-    swap_crn "$step2" "$work_dir"
+    if ! swap_crn "$step2" "$work_dir"; then
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        destroy_work_dir "$work_dir"
+        ACTIVE_WORK_DIR=""
+        return 1
+    fi
 
     # Step 2: Apply modified config (one tag removed)
     if ! run_step "$work_dir" "step2: apply tag removal" "apply" "--auto-approve"; then
@@ -246,61 +257,61 @@ echo ""
 run_test "ec2_vpc" \
     "$SCRIPT_DIR/ec2_vpc_step1.crn" \
     "$SCRIPT_DIR/ec2_vpc_step2.crn" \
-    "Test 1: EC2 VPC (delete_tags for removed tag key)"
+    "Test 1: EC2 VPC (delete_tags for removed tag key)" || true
 
 # Test 2: S3 Bucket - tag removal via put_bucket_tagging API
 run_test "s3_bucket" \
     "$SCRIPT_DIR/s3_bucket_step1.crn" \
     "$SCRIPT_DIR/s3_bucket_step2.crn" \
-    "Test 2: S3 Bucket (put_bucket_tagging replaces tag set)"
+    "Test 2: S3 Bucket (put_bucket_tagging replaces tag set)" || true
 
 # Test 3: EC2 Route Table - tag removal via delete_tags API
 run_test "ec2_route_table" \
     "$SCRIPT_DIR/ec2_route_table_step1.crn" \
     "$SCRIPT_DIR/ec2_route_table_step2.crn" \
-    "Test 3: EC2 Route Table (delete_tags for removed tag key)"
+    "Test 3: EC2 Route Table (delete_tags for removed tag key)" || true
 
 # Test 4: EC2 Subnet - tag removal via delete_tags API
 run_test "ec2_subnet" \
     "$SCRIPT_DIR/ec2_subnet_step1.crn" \
     "$SCRIPT_DIR/ec2_subnet_step2.crn" \
-    "Test 4: EC2 Subnet (delete_tags for removed tag key)"
+    "Test 4: EC2 Subnet (delete_tags for removed tag key)" || true
 
 # Test 5: EC2 Security Group - tag removal via delete_tags API
 run_test "ec2_security_group" \
     "$SCRIPT_DIR/ec2_security_group_step1.crn" \
     "$SCRIPT_DIR/ec2_security_group_step2.crn" \
-    "Test 5: EC2 Security Group (delete_tags for removed tag key)"
+    "Test 5: EC2 Security Group (delete_tags for removed tag key)" || true
 
 # Test 6: EC2 VPC - entire tags block removal (issue #447)
 run_test "ec2_vpc_all_tags" \
     "$SCRIPT_DIR/ec2_vpc_step1.crn" \
     "$SCRIPT_DIR/ec2_vpc_step3.crn" \
-    "Test 6: EC2 VPC (remove entire tags block)"
+    "Test 6: EC2 VPC (remove entire tags block)" || true
 
 # Test 7: S3 Bucket - entire tags block removal (issue #447)
 run_test "s3_bucket_all_tags" \
     "$SCRIPT_DIR/s3_bucket_step1.crn" \
     "$SCRIPT_DIR/s3_bucket_step3.crn" \
-    "Test 7: S3 Bucket (remove entire tags block)"
+    "Test 7: S3 Bucket (remove entire tags block)" || true
 
 # Test 8: EC2 Route Table - entire tags block removal (issue #447)
 run_test "ec2_route_table_all_tags" \
     "$SCRIPT_DIR/ec2_route_table_step1.crn" \
     "$SCRIPT_DIR/ec2_route_table_step3.crn" \
-    "Test 8: EC2 Route Table (remove entire tags block)"
+    "Test 8: EC2 Route Table (remove entire tags block)" || true
 
 # Test 9: EC2 Subnet - entire tags block removal (issue #447)
 run_test "ec2_subnet_all_tags" \
     "$SCRIPT_DIR/ec2_subnet_step1.crn" \
     "$SCRIPT_DIR/ec2_subnet_step3.crn" \
-    "Test 9: EC2 Subnet (remove entire tags block)"
+    "Test 9: EC2 Subnet (remove entire tags block)" || true
 
 # Test 10: EC2 Security Group - entire tags block removal (issue #447)
 run_test "ec2_security_group_all_tags" \
     "$SCRIPT_DIR/ec2_security_group_step1.crn" \
     "$SCRIPT_DIR/ec2_security_group_step3.crn" \
-    "Test 10: EC2 Security Group (remove entire tags block)"
+    "Test 10: EC2 Security Group (remove entire tags block)" || true
 
 echo "════════════════════════════════════════"
 echo "Total: $TOTAL_PASSED passed, $TOTAL_FAILED failed"

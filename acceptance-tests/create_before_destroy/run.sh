@@ -507,7 +507,10 @@ swap_crn() {
     local target="$2"
     local injected_dir
     inject_provider_source "$src" injected_dir || return 1
-    cp "$injected_dir/main.crn" "$target/main.crn"
+    if ! cp "$injected_dir/main.crn" "$target/main.crn"; then
+        rm -rf "$injected_dir"
+        return 1
+    fi
     rm -rf "$injected_dir"
 }
 
@@ -527,7 +530,10 @@ run_test() {
 
     local work_dir
     local injected_dir
-    inject_provider_source "$step1" injected_dir || return 1
+    if ! inject_provider_source "$step1" injected_dir; then
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        return 1
+    fi
     if ! register_acceptance_work_dir \
         "create_before_destroy/$test_name" "$injected_dir/main.crn" work_dir; then
         rm -rf "$injected_dir"
@@ -600,7 +606,12 @@ run_test() {
     fi
 
     # Swap in step2 config (providers are the same, lock already present)
-    swap_crn "$step2" "$work_dir"
+    if ! swap_crn "$step2" "$work_dir"; then
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        destroy_work_dir "$work_dir"
+        ACTIVE_WORK_DIR=""
+        return 1
+    fi
 
     if [ -n "$expected_step2_error" ]; then
         if ! run_expected_error "$work_dir" "step2: plan replace fails as expected" "plan" "$expected_step2_error"; then
@@ -611,7 +622,12 @@ run_test() {
 
         # Restore the applied config so destroy uses the same resource identities
         # as the initial apply.
-        swap_crn "$step1" "$work_dir"
+        if ! swap_crn "$step1" "$work_dir"; then
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
 
         if ! destroy_work_dir "$work_dir"; then
             TOTAL_FAILED=$((TOTAL_FAILED + 1))

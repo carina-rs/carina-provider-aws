@@ -2,15 +2,14 @@
 #
 # Tests: create route 10.1.0.0/16 via Internet Gateway
 #
-# Uses awscc provider for resources not yet available in aws provider
-# (vpc_gateway_attachment, eip, nat_gateway).
+# Uses awscc for the EIP and NAT Gateway to test cross-provider references.
 
 provider aws {
   region = aws.Region.ap_northeast_1
 }
 
 provider awscc {
-  region = aws.Region.ap_northeast_1
+  region = awscc.Region.ap_northeast_1
 }
 
 let vpc = aws.ec2.Vpc {
@@ -40,13 +39,13 @@ let subnet = aws.ec2.Subnet {
 }
 
 let eip = awscc.ec2.Eip {
-  domain = aws.ec2.Eip.Domain.vpc
+  domain = awscc.ec2.Eip.Domain.vpc
 }
 
 # This binding keeps the address identical across steps so the test measures an in-place update; anonymous-to-let changes it (carina-rs/carina#3003).
 let nat_gw = awscc.ec2.NatGateway {
   allocation_id = eip.allocation_id
-  subnet_id     = subnet.subnet_id
+  subnet_id     = subnet.subnet_id as awscc.ec2.Subnet.Id
 }
 
 let rt = aws.ec2.RouteTable {
