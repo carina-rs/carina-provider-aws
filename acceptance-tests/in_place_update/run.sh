@@ -180,7 +180,10 @@ swap_crn() {
     local target="$2"
     local injected_dir
     inject_provider_source "$src" injected_dir || return 1
-    cp "$injected_dir/main.crn" "$target/main.crn"
+    if ! cp "$injected_dir/main.crn" "$target/main.crn"; then
+        rm -rf "$injected_dir"
+        return 1
+    fi
     rm -rf "$injected_dir"
 }
 
@@ -239,7 +242,10 @@ run_test() {
 
     local work_dir
     local injected_dir
-    inject_provider_source "$step1" injected_dir || return 1
+    if ! inject_provider_source "$step1" injected_dir; then
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        return 1
+    fi
     if ! register_acceptance_work_dir \
         "in_place_update/$test_name" "$injected_dir/main.crn" work_dir; then
         rm -rf "$injected_dir"
@@ -291,7 +297,12 @@ run_test() {
     fi
 
     # Swap in step2 config (providers are the same, lock already present).
-    swap_crn "$step2" "$work_dir"
+    if ! swap_crn "$step2" "$work_dir"; then
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        destroy_work_dir "$work_dir" "$step2" "$step1"
+        ACTIVE_WORK_DIR=""
+        return 1
+    fi
 
     # Step 2: Apply modified config (in-place update)
     if ! run_step "$work_dir" "step2: apply in-place update" "apply" "--auto-approve"; then
@@ -345,37 +356,37 @@ echo ""
 run_test "ec2_vpc" \
     "$SCRIPT_DIR/ec2_vpc_step1.crn" \
     "$SCRIPT_DIR/ec2_vpc_step2.crn" \
-    "Test 1: EC2 VPC (enable_dns_hostnames false -> true)"
+    "Test 1: EC2 VPC (enable_dns_hostnames false -> true)" || true
 
 # Test 2: EC2 Route Table - update tags
 run_test "ec2_route_table" \
     "$SCRIPT_DIR/ec2_route_table_step1.crn" \
     "$SCRIPT_DIR/ec2_route_table_step2.crn" \
-    "Test 2: EC2 Route Table (tags update)"
+    "Test 2: EC2 Route Table (tags update)" || true
 
 # Test 3: EC2 Security Group - update tags
 run_test "ec2_security_group" \
     "$SCRIPT_DIR/ec2_security_group_step1.crn" \
     "$SCRIPT_DIR/ec2_security_group_step2.crn" \
-    "Test 3: EC2 Security Group (tags update)"
+    "Test 3: EC2 Security Group (tags update)" || true
 
 # Test 4: EC2 Subnet - toggle map_public_ip_on_launch (false -> true)
 run_test "ec2_subnet" \
     "$SCRIPT_DIR/ec2_subnet_step1.crn" \
     "$SCRIPT_DIR/ec2_subnet_step2.crn" \
-    "Test 4: EC2 Subnet (map_public_ip_on_launch false -> true)"
+    "Test 4: EC2 Subnet (map_public_ip_on_launch false -> true)" || true
 
 # Test 5: EC2 Route - change route target (IGW -> NAT Gateway)
 run_test "ec2_route" \
     "$SCRIPT_DIR/ec2_route_step1.crn" \
     "$SCRIPT_DIR/ec2_route_step2.crn" \
-    "Test 5: EC2 Route (gateway_id -> nat_gateway_id)"
+    "Test 5: EC2 Route (gateway_id -> nat_gateway_id)" || true
 
 # Test 6: S3 Bucket - toggle versioning (Enabled -> Suspended)
 run_test "s3_bucket" \
     "$SCRIPT_DIR/s3_bucket_step1.crn" \
     "$SCRIPT_DIR/s3_bucket_step2.crn" \
-    "Test 6: S3 Bucket (versioning Enabled -> Suspended)"
+    "Test 6: S3 Bucket (versioning Enabled -> Suspended)" || true
 
 echo "════════════════════════════════════════"
 echo "Total: $TOTAL_PASSED passed, $TOTAL_FAILED failed"

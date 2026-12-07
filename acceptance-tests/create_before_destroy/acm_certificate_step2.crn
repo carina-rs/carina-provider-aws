@@ -12,7 +12,7 @@ provider aws {
 }
 
 provider awscc {
-  region = aws.Region.ap_northeast_1
+  region = awscc.Region.ap_northeast_1
 }
 
 let zone = awscc.route53.HostedZone {
@@ -22,12 +22,9 @@ let zone = awscc.route53.HostedZone {
     comment = 'Carina create_before_destroy ACM acceptance test zone'
   }
 
-  hosted_zone_tags = [
-    {
-      key   = 'Environment'
-      value = 'acceptance-test'
-    },
-  ]
+  tags = {
+    Environment = 'acceptance-test'
+  }
 }
 
 let cert = aws.acm.Certificate {
@@ -42,7 +39,7 @@ let cert = aws.acm.Certificate {
 
 let validation_records = for (_, opt) in cert.domain_validation_options {
   aws.route53.RecordSet {
-    hosted_zone_id   = zone.id
+    hosted_zone_id   = zone.id as aws.route53.HostedZone.Id
     name             = opt.resource_record.name
     type             = aws.route53.RecordSet.Type.cname
     ttl              = 300

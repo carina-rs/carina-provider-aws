@@ -1,15 +1,14 @@
 # Route53 RecordSet - cross-provider hosted zone test
 #
 # Tests: aws.route53.RecordSet creation in an awscc.route53.HostedZone.
-# The aws provider owns the record set; awscc supplies the hosted zone
-# resource that is not available in the aws provider.
+# The aws provider owns the record set; awscc supplies the hosted zone.
 
 provider aws {
   region = aws.Region.ap_northeast_1
 }
 
 provider awscc {
-  region = aws.Region.ap_northeast_1
+  region = awscc.Region.ap_northeast_1
 }
 
 let zone = awscc.route53.HostedZone {
@@ -19,16 +18,13 @@ let zone = awscc.route53.HostedZone {
     comment = 'Carina acceptance test zone'
   }
 
-  hosted_zone_tags = [
-    {
-      key   = 'Environment'
-      value = 'acceptance-test'
-    },
-  ]
+  tags = {
+    Environment = 'acceptance-test'
+  }
 }
 
 aws.route53.RecordSet {
-  hosted_zone_id   = zone.id
+  hosted_zone_id   = zone.id as aws.route53.HostedZone.Id
   name             = 'www.carina-acc-test-record-set.carina-rs-test.com'
   type             = aws.route53.RecordSet.Type.a
   ttl              = 60
