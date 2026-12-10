@@ -2411,9 +2411,9 @@ pub fn s3_resources() -> Vec<ResourceDef> {
             },
             read_back: ReadBackOverrides::default(),
             // bucket_namespace is create-only; account-regional bucket names must end in
-            // "-<account-id>-<region>-an" (AWS S3 user guide "Namespaces for general
-            // purpose buckets"), and the temporary name appends "-<suffix>", breaking it.
-            // Suffix-aware temporary names are tracked in carina-rs/carina#3902.
+            // "-<account-id>-<region>-an". Prefix naming generates the prefix plus
+            // 8 random lowercase hex characters, which cannot satisfy that required
+            // ending, so bucket replacements remain Conflicting.
             replacement: ReplacementClass::Conflicting,
             service_namespace: "com.amazonaws.s3",
             schema_structure: None,
@@ -3820,9 +3820,9 @@ pub fn sqs_resources() -> Vec<ResourceDef> {
         name: "sqs.Queue",
         input_rules: vec![],
         read_back: ReadBackOverrides::default(),
-        // Temporary-name generation appends "-<suffix>" without preserving the
-        // mandatory ".fifo" suffix, so CreateQueue rejects the replacement;
-        // suffix-aware temporary names are tracked in carina-rs/carina#3902.
+        // FIFO queues require names ending in ".fifo". Prefix naming generates the
+        // prefix plus 8 random lowercase hex characters, which cannot satisfy that
+        // required ending, so queue replacements remain Conflicting.
         replacement: ReplacementClass::Conflicting,
         service_namespace: "com.amazonaws.sqs",
         schema_structure: None,

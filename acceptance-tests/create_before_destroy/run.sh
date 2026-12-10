@@ -6,7 +6,7 @@
 #
 # Tests:
 #   ec2_vpc - Replacement is rejected for a conflicting resource
-#   ec2_security_group - Replacement succeeds with a temporary unique name
+#   ec2_security_group - Replacement succeeds with a fresh name from group_name_prefix
 #   acm_certificate - Dependents promote a coexisting certificate replacement to CBD
 #
 # Filter (optional): substring to match test names (e.g. "ec2_vpc")
@@ -14,7 +14,7 @@
 # This ec2_vpc case verifies that a Conflicting replacement is rejected at plan
 # time because the replacement cannot safely coexist with the original.
 # The ec2_security_group case verifies that a UniqueName resource can coexist
-# with its original by using a temporary group_name during replacement.
+# with its original by generating a fresh group_name from the configured prefix.
 # The acm_certificate case verifies that DNS validation records promote their
 # certificate's replacement to CBD and that the old certificate is deleted.
 #
@@ -215,8 +215,9 @@ run_plan_expect_replace() {
 assert_ec2_security_group_state() {
     local work_dir="$1"
     local description="$2"
-    local base_group_name="$3"
+    local group_name_prefix="$3"
     local expected_description="$4"
+    local previous_group_name="${5:-}"
 
     printf "  %-55s " "$description"
 
@@ -230,13 +231,13 @@ assert_ec2_security_group_state() {
 
     local summary
     if ! summary=$(jq -r \
-        --arg base_group_name "$base_group_name" \
+        --arg group_name_prefix "$group_name_prefix" \
+        --arg previous_group_name "$previous_group_name" \
         --arg expected_description "$expected_description" '
         [.resources[] | select(.resource_type == "ec2.SecurityGroup")] as $security_groups
-        | ($base_group_name + "-") as $temporary_name_prefix
         | if (($security_groups | length) == 1
-            and (($security_groups[0].current.attributes.group_name // "") | startswith($temporary_name_prefix))
-            and ($security_groups[0].current.attributes.group_name != $base_group_name)
+            and (($security_groups[0].current.attributes.group_name // "") | test("\\A" + $group_name_prefix + "[0-9a-f]{8}\\z"))
+            and ($security_groups[0].current.attributes.group_name != $previous_group_name)
             and ($security_groups[0].current.attributes.description == $expected_description)) then
             "ok"
           else
@@ -257,7 +258,7 @@ assert_ec2_security_group_state() {
     fi
 
     echo "FAIL"
-    echo "  ERROR: expected exactly 1 ec2.SecurityGroup with a temporary name based on $base_group_name and description '$expected_description', got $summary"
+    echo "  ERROR: expected exactly 1 ec2.SecurityGroup with name matching ${group_name_prefix}[0-9a-f]{8}, different from '$previous_group_name', and description '$expected_description', got $summary"
     TOTAL_FAILED=$((TOTAL_FAILED + 1))
     return 1
 }
@@ -582,6 +583,29 @@ run_test() {
         return 1
     fi
 
+    local old_security_group_name=""
+    if [ "$test_name" = "ec2_security_group" ]; then
+        if ! assert_ec2_security_group_state \
+            "$work_dir" \
+            "assert: one SG with a name from prefix" \
+            "carina-acc-test-cbd-sg-" \
+            "Carina create_before_destroy security group"; then
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
+
+        if ! old_security_group_name=$(carina_state_query "$work_dir" \
+            '.resources[] | select(.resource_type == "ec2.SecurityGroup") | .current.attributes.group_name'); then
+            echo "  assert: read group name after step 1                  FAIL"
+            echo "  ERROR: expected exactly 1 ec2.SecurityGroup with a group_name in state"
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
+    fi
+
     local old_acm_certificate_arn=""
     local old_acm_validation_record_name="" old_acm_validation_record_value=""
     if [ "$test_name" = "acm_certificate" ]; then
@@ -679,12 +703,13 @@ run_test() {
         return 1
     fi
 
-    # Assert the Security Group replacement kept its temporary unique name.
+    # Assert exactly one Security Group remains with a fresh name from the prefix.
     if [ "$test_name" = "ec2_security_group" ] && ! assert_ec2_security_group_state \
         "$work_dir" \
-        "assert: one SG with temporary name" \
-        "carina-acc-test-cbd-sg" \
-        "Carina create_before_destroy replacement security group"; then
+        "assert: one SG with a new name from prefix" \
+        "carina-acc-test-cbd-sg-" \
+        "Carina create_before_destroy replacement security group" \
+        "$old_security_group_name"; then
         destroy_work_dir "$work_dir"
         ACTIVE_WORK_DIR=""
         return 1
@@ -740,12 +765,12 @@ run_test "ec2_vpc" \
     "Test 1: EC2 VPC (conflicting replacement rejected)" \
     "resource type 'aws.ec2.Vpc' does not support create_before_destroy: the replacement cannot coexist with the original" || true
 
-# Test 2: EC2 Security Group - CBD succeeds with a temporary unique name
-# group_name is unique within a VPC, so the replacement uses a temporary name.
+# Test 2: EC2 Security Group - CBD succeeds with a fresh name from group_name_prefix
+# Each instance gets the prefix plus 8 random lowercase hex characters.
 run_test "ec2_security_group" \
     "$SCRIPT_DIR/ec2_security_group_step1.crn" \
     "$SCRIPT_DIR/ec2_security_group_step2.crn" \
-    "Test 2: EC2 Security Group (temporary unique name)" || true
+    "Test 2: EC2 Security Group (group_name_prefix)" || true
 
 # Test 3: ACM Certificate - DNS validation records promote the replacement to CBD.
 # Certificates for the same domain can coexist with distinct ARNs (#649).
