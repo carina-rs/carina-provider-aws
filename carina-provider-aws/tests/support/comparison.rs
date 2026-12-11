@@ -96,7 +96,7 @@ pub fn test_diff(
     desired: &carina_core::resource::ResolvedResource,
     current: &carina_core::resource::State<impl carina_core::resource::StateValueLeaf>,
     saved: &carina_core::provider::LiftedSavedAttrs,
-    previous_explicit: Option<&carina_core::explicit::ExplicitFields>,
+    previous_explicit: Option<&carina_core::explicit::ExplicitFieldsView>,
     comparison: carina_core::provider::ResolvedComparison<'_>,
 ) -> carina_core::differ::Diff {
     comparison

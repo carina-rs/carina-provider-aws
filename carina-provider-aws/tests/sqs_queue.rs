@@ -415,6 +415,7 @@ fn sqs_arn_sinks_reject_plain_string_references_and_accept_explicit_annotations(
                 &parsed,
                 snapshot.schema_registry(),
                 context,
+                carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
             );
             let result = carina_core::validation::validate_resource_ref_types(
                 configuration.judged(),

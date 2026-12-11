@@ -36,6 +36,7 @@ fn validate_source(source: &str, registry: SchemaRegistry, expected_resources: u
         &parsed,
         snapshot.schema_registry(),
         context,
+        carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
     );
     carina_core::validation::validate_resource_ref_types(
         configuration.judged(),

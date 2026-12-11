@@ -181,6 +181,7 @@ fn validate_iam_roles_name_reference(
         &parsed,
         snapshot.schema_registry(),
         context,
+        carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
     );
     carina_core::validation::validate_resource_ref_types(
         configuration.judged(),

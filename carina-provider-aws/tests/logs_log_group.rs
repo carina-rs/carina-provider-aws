@@ -156,6 +156,7 @@ fn logs_log_group_name_typed_references_pass_in_both_provider_directions() {
             &parsed,
             snapshot.schema_registry(),
             context,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         carina_core::validation::validate_resource_ref_types(
             configuration.judged(),
@@ -334,6 +335,7 @@ fn logs_log_group_name_rejects_an_unrelated_typed_string_reference() {
         &parsed,
         snapshot.schema_registry(),
         context,
+        carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
     );
     let error = carina_core::validation::validate_resource_ref_types(
         configuration.judged(),
