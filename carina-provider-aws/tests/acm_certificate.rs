@@ -513,6 +513,7 @@ fn validate_source(source: &str) {
         &parsed,
         snapshot.schema_registry(),
         context,
+        carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
     );
     carina_core::validation::validate_resource_ref_types(
         configuration.judged(),
@@ -707,6 +708,7 @@ aws.route53.RecordSet {
             &template,
             schemas,
             session.catalog(),
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         let diagnostics = validate_resource_ref_types(
             configuration.judged(),
@@ -727,8 +729,14 @@ aws.route53.RecordSet {
         // Also exercise validate's directory loading / expansion / schema and
         // reference passes. Literal substitution alone cannot replace the
         // preceding module-definition check.
-        let expanded = resolve_modules_with_config(loaded.parsed, &root, session, schemas)
-            .expect("expand directory module with caller literal");
+        let expanded = resolve_modules_with_config(
+            loaded.parsed,
+            &root,
+            session,
+            schemas,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
+        )
+        .expect("expand directory module with caller literal");
         validate_resources(
             &expanded,
             schemas,
@@ -750,6 +758,7 @@ aws.route53.RecordSet {
             &expanded,
             schemas,
             session.catalog(),
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         validate_resource_ref_types(
             configuration.judged(),

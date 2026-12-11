@@ -615,6 +615,7 @@ fn ec2_infra_network_shapes_and_existing_id_references_remain_valid() {
         &parsed,
         snapshot.schema_registry(),
         snapshot.provider_context(),
+        carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
     );
     carina_core::validation::validate_resource_ref_types(
         configuration.judged(),
@@ -679,6 +680,7 @@ fn ec2_identified_inputs_require_matching_reference_identities() {
             &parsed,
             snapshot.schema_registry(),
             snapshot.provider_context(),
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         let result = carina_core::validation::validate_resource_ref_types(
             configuration.judged(),

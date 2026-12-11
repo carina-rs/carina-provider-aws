@@ -271,6 +271,7 @@ fn organizations_account_email_reference_types_require_annotation_or_matching_ou
             &parsed,
             snapshot.schema_registry(),
             context,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         let result = carina_core::validation::validate_resource_ref_types(
             configuration.judged(),
@@ -356,9 +357,16 @@ fn organizations_account_reference_types_keep_role_names_nominal_and_defer_accou
             &parsed,
             snapshot.schema_registry(),
             context,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         // Inference owns nominal errors that later admission does not repeat.
-        if let Some(error) = configuration.judged().report().first_error() {
+        if let Some(error) = configuration
+            .judged()
+            .report()
+            .slot_admission()
+            .expect("fixture has no upstream_state")
+            .first_error()
+        {
             let expected = expected_error.expect("valid references must pass expression inference");
             assert!(error.to_string().contains(expected), "{error}");
             continue;

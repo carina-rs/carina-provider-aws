@@ -250,7 +250,13 @@ async fn assert_no_diff_with_nested_write_only(
         &comparison.context().observation_for_test(),
     );
     let desired = ResolvedResource::new(desired.into_resolved_dependency_phase_for_test());
-    let result = comparison::test_diff(&desired, &current, &saved, Some(&explicit), comparison);
+    let result = comparison::test_diff(
+        &desired,
+        &current,
+        &saved,
+        Some(&explicit.view()),
+        comparison,
+    );
     assert!(matches!(result, Diff::NoChange(_)), "{result:?}");
 }
 

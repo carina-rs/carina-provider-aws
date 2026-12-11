@@ -635,6 +635,7 @@ fn validate_source(source: &str, registry: SchemaRegistry) {
         &parsed,
         snapshot.schema_registry(),
         context,
+        carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
     );
     carina_core::validation::validate_resource_ref_types(
         configuration.judged(),
@@ -705,8 +706,14 @@ fn route53_acm_dns_references_validate_indexed_and_expanded_for_loop_shapes() {
         TypeCheckSession::run(context, |session| {
             // Match CLI validation: expand first, then infer references with
             // the loaded provider catalog in the active type-check session.
-            let expanded =
-                resolve_modules_with_config(loaded.parsed, &root, session, schemas).unwrap();
+            let expanded = resolve_modules_with_config(
+                loaded.parsed,
+                &root,
+                session,
+                schemas,
+                carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
+            )
+            .unwrap();
             validate_resources(
                 &expanded,
                 schemas,
@@ -728,6 +735,7 @@ fn route53_acm_dns_references_validate_indexed_and_expanded_for_loop_shapes() {
                 &expanded,
                 schemas,
                 session.catalog(),
+                carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
             );
             if let Err(error) = validate_resource_ref_types(
                 configuration.judged(),
@@ -1128,6 +1136,7 @@ fn directory_module_diagnostics(
             &template,
             schemas,
             session.catalog(),
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         let diagnostics = validate_resource_ref_types(
             configuration.judged(),
@@ -1138,7 +1147,14 @@ fn directory_module_diagnostics(
         .err()
         .map(|e| e.to_string().lines().map(str::to_string).collect())
         .unwrap_or_default();
-        let expanded = resolve_modules_with_config(loaded.parsed, &root, session, schemas).unwrap();
+        let expanded = resolve_modules_with_config(
+            loaded.parsed,
+            &root,
+            session,
+            schemas,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
+        )
+        .unwrap();
         validate_resources(
             &expanded,
             schemas,
@@ -1160,6 +1176,7 @@ fn directory_module_diagnostics(
             &expanded,
             schemas,
             session.catalog(),
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         validate_resource_ref_types(
             configuration.judged(),
@@ -1343,6 +1360,7 @@ fn route53_infra_foreign_zone_ids_are_rejected_with_or_without_interpolation() {
             &parsed,
             snapshot.schema_registry(),
             context,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         let result = carina_core::validation::validate_resource_ref_types(
             configuration.judged(),

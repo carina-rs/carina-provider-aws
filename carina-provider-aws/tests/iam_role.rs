@@ -215,9 +215,16 @@ fn iam_role_name_is_nominal_and_path_accepts_string_references() {
             &parsed,
             snapshot.schema_registry(),
             context,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         // Inference owns nominal errors that later admission does not repeat.
-        if let Some(error) = configuration.judged().report().first_error() {
+        if let Some(error) = configuration
+            .judged()
+            .report()
+            .slot_admission()
+            .expect("fixture has no upstream_state")
+            .first_error()
+        {
             let expected = expected_error.expect("valid references must pass expression inference");
             assert!(error.to_string().contains(expected), "{error}");
             continue;

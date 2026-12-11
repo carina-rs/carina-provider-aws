@@ -180,6 +180,7 @@ fn organizations_organization_output_reference_types_distinguish_accounts_from_o
             &parsed,
             snapshot.schema_registry(),
             context,
+            carina_core::upstream_exports::UpstreamTypeSource::Unavailable,
         );
         let result = carina_core::validation::validate_resource_ref_types(
             configuration.judged(),
