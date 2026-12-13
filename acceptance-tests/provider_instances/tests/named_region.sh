@@ -63,9 +63,13 @@ fi
 
 printf "  %-50s" "assert: use1 queue exists in us-east-1"
 USE1_QUEUE_URL=""
+USE1_CREATED_TIMESTAMP=""
 if QUEUE_OUTPUT=$(aws sqs get-queue-url --queue-name "$USE1_QUEUE_NAME" \
     --region us-east-1 --query QueueUrl --output text 2>&1); then
     USE1_QUEUE_URL="$QUEUE_OUTPUT"
+    USE1_CREATED_TIMESTAMP=$(aws sqs get-queue-attributes --region us-east-1 \
+        --queue-url "$USE1_QUEUE_URL" --attribute-names CreatedTimestamp \
+        --query 'Attributes.CreatedTimestamp' --output text 2>/dev/null) || USE1_CREATED_TIMESTAMP=""
     echo "OK"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
@@ -91,6 +95,21 @@ prepare_work_dir "$WORK_DIR"
 run_step "step2: apply" "$CARINA_BIN" apply --auto-approve .
 run_plan_verify_step "step2: plan-verify (no changes)" "$WORK_DIR"
 
+printf "  %-50s" "assert: use1 queue was updated in place (CreatedTimestamp unchanged)"
+UPDATED_USE1_CREATED_TIMESTAMP=""
+if [ -n "$USE1_QUEUE_URL" ] && \
+    UPDATED_USE1_CREATED_TIMESTAMP=$(aws sqs get-queue-attributes --region us-east-1 \
+        --queue-url "$USE1_QUEUE_URL" --attribute-names CreatedTimestamp \
+        --query 'Attributes.CreatedTimestamp' --output text 2>/dev/null) && \
+    [ -n "$USE1_CREATED_TIMESTAMP" ] && [ -n "$UPDATED_USE1_CREATED_TIMESTAMP" ] && \
+    [ "$UPDATED_USE1_CREATED_TIMESTAMP" = "$USE1_CREATED_TIMESTAMP" ]; then
+    echo "OK"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    echo "FAIL"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+
 assert_state_value "assert: use1 visibility_timeout is 60" \
     "$USE1_PATH | .current.attributes.visibility_timeout" "60" "$WORK_DIR"
 
@@ -111,6 +130,7 @@ fi
 run_step "step3: destroy" "$CARINA_BIN" destroy --auto-approve .
 if ! release_acceptance_work_dir "$WORK_DIR"; then
     TEST_FAILED=$((TEST_FAILED + 1))
+    finish_test
 fi
 ACTIVE_WORK_DIR=""
 

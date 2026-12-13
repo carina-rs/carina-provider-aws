@@ -16,6 +16,29 @@ MAIN_DIR=""
 DENIED_DIR=""
 CONFIG_DIR=""
 
+assume_role_queues_empty() {
+    local work_dir
+    local state_json
+    local state_remains=0
+
+    for work_dir in "$DENIED_DIR" "$MAIN_DIR"; do
+        if [ -n "$work_dir" ] && [ -d "$work_dir" ]; then
+            if ! state_json=$(carina_state_json "$work_dir") || \
+               ! jq -e '
+                    (.state == "absent")
+                    or (.state == "present" and .resources == [])
+                ' <<< "$state_json" >/dev/null; then
+                if [ "$state_remains" -eq 0 ]; then
+                    echo "  Setup entry (role) retained because queue state remains: $SETUP_DIR" >&2
+                fi
+                echo "    Queue work dir: $work_dir" >&2
+                state_remains=1
+            fi
+        fi
+    done
+    [ "$state_remains" -eq 0 ]
+}
+
 cleanup_assume_role() {
     local work_dir
 
@@ -23,6 +46,9 @@ cleanup_assume_role() {
     for work_dir in "$DENIED_DIR" "$MAIN_DIR" "$SETUP_DIR"; do
         if [ -n "$work_dir" ] && [ -d "$work_dir" ] && \
            compgen -G "$work_dir/*.crn" > /dev/null; then
+            if [ "$work_dir" = "$SETUP_DIR" ] && ! assume_role_queues_empty; then
+                continue
+            fi
             echo "  Cleanup: destroying resources..."
             (
                 cd "$work_dir" || exit 1
@@ -63,6 +89,29 @@ run_assume_role_cases() {
     local apply_output
     local apply_status
     local queue_output
+    local propagation_attempt
+    local role_assumable=0
+
+    for propagation_attempt in {1..30}; do
+        if aws sts assume-role --role-arn "$ROLE_ARN" \
+            --role-session-name carina-acc-propagation \
+            --query 'Credentials.Expiration' --output text >/dev/null 2>&1; then
+            role_assumable=1
+            break
+        fi
+        if [ "$propagation_attempt" -lt 30 ]; then
+            perl -e 'select(undef,undef,undef,2)'
+        fi
+    done
+    printf "  %-50s" "setup: wait for role propagation"
+    if [ "$role_assumable" -eq 1 ]; then
+        echo "OK (role became assumable after $propagation_attempt attempts)"
+        TEST_PASSED=$((TEST_PASSED + 1))
+    else
+        echo "FAIL (role not assumable after $propagation_attempt attempts)"
+        TEST_FAILED=$((TEST_FAILED + 1))
+        return 0
+    fi
 
     CONFIG_DIR=$(mktemp -d)
     # shellcheck disable=SC2016
@@ -78,7 +127,7 @@ run_assume_role_cases() {
     prepare_work_dir "$MAIN_DIR"
     run_step "main: init" "$CARINA_BIN" init .
 
-    # Attempt the apply once so IAM propagation failures remain visible.
+    # IAM propagation was checked above; keep the main apply to a single attempt.
     printf "  %-50s" "main: apply"
     if apply_output=$("$CARINA_BIN" apply --auto-approve . 2>&1); then
         echo "OK"
@@ -124,8 +173,10 @@ run_assume_role_cases() {
     printf "  %-50s" "step: apply outside the role's policy is denied"
     apply_status=0
     apply_output=$("$CARINA_BIN" apply --auto-approve . 2>&1) || apply_status=$?
+    # AWS reports "sqs:createqueue" in lowercase (ap-northeast-1, 2026-12-13).
     if [ "$apply_status" -ne 0 ] && \
-        printf '%s\n' "$apply_output" | grep -Eq 'AccessDenied|not authorized'; then
+        printf '%s\n' "$apply_output" | grep -E 'AccessDenied|not authorized' | \
+        grep -qi 'sqs:CreateQueue'; then
         echo "OK"
         TEST_PASSED=$((TEST_PASSED + 1))
     else
@@ -151,7 +202,11 @@ run_assume_role_cases
 
 if [ -n "$DENIED_DIR" ]; then
     cd "$DENIED_DIR"
+    FAILED_BEFORE_DESTROY="$TEST_FAILED"
     run_step "denied: destroy" "$CARINA_BIN" destroy --auto-approve .
+    if [ "$TEST_FAILED" -ne "$FAILED_BEFORE_DESTROY" ]; then
+        finish_test
+    fi
     if ! release_acceptance_work_dir "$DENIED_DIR"; then
         TEST_FAILED=$((TEST_FAILED + 1))
         finish_test
@@ -160,14 +215,20 @@ if [ -n "$DENIED_DIR" ]; then
     ACTIVE_WORK_DIR=""
 fi
 
-cd "$MAIN_DIR"
-run_step "main: destroy" "$CARINA_BIN" destroy --auto-approve .
-if ! release_acceptance_work_dir "$MAIN_DIR"; then
-    TEST_FAILED=$((TEST_FAILED + 1))
-    finish_test
+if [ -n "$MAIN_DIR" ]; then
+    cd "$MAIN_DIR"
+    FAILED_BEFORE_DESTROY="$TEST_FAILED"
+    run_step "main: destroy" "$CARINA_BIN" destroy --auto-approve .
+    if [ "$TEST_FAILED" -ne "$FAILED_BEFORE_DESTROY" ]; then
+        finish_test
+    fi
+    if ! release_acceptance_work_dir "$MAIN_DIR"; then
+        TEST_FAILED=$((TEST_FAILED + 1))
+        finish_test
+    fi
+    MAIN_DIR=""
+    ACTIVE_WORK_DIR=""
 fi
-MAIN_DIR=""
-ACTIVE_WORK_DIR=""
 
 cd "$SETUP_DIR"
 run_step "setup: destroy" "$CARINA_BIN" destroy --auto-approve .

@@ -28,6 +28,10 @@ for test_file in "$SCRIPT_DIR"/tests/*.sh; do
     if bash "$test_file"; then
         TOTAL_PASSED=$((TOTAL_PASSED + 1))
     else
+        test_status=$?
+        if [ "$test_status" -eq 130 ] || [ "$test_status" -eq 143 ]; then
+            exit "$test_status"
+        fi
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
     fi
 done
