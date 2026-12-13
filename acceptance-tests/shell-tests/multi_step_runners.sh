@@ -12,8 +12,10 @@ TEST_TMP="$(mktemp -d)"
 trap 'rm -rf "$TEST_TMP"' EXIT
 export TEST_TMP
 mkdir -p "$TEST_TMP/acceptance-tests/shared"
+cp "$SCRIPT_DIR/../shared/_plan_verify.sh" "$TEST_TMP/acceptance-tests/shared/_plan_verify.sh"
 
 cat > "$TEST_TMP/acceptance-tests/shared/_helpers.sh" <<'STUB'
+source "$TEST_TMP/acceptance-tests/shared/_plan_verify.sh"
 CARINA_BIN="$TEST_TMP/carina-stub"
 INJECTION_INDEX=0
 REGISTRATION_INDEX=0
@@ -70,6 +72,9 @@ case "$1" in
     init) [ "$FAIL_AT" != init ] ;;
     apply) [ "$FAIL_AT" != apply ] && [ "$FAIL_AT" != cleanup ] ;;
     plan)
+        if [ "$FAIL_AT" = plan_diff ]; then
+            exit 2
+        fi
         if [ "$FAIL_AT" = restore ] || [ "$FAIL_AT" = restore_swap ]; then
             index=0
             [ ! -f .plan-index ] || index=$(<.plan-index)
@@ -116,7 +121,7 @@ for suite in tag_deletion in_place_update create_before_destroy; do
         create_before_destroy) expected=3; destroy_attempts=2 ;;
     esac
 
-    scenarios="injection registration init apply plan swap copy cleanup"
+    scenarios="injection registration init apply plan plan_diff swap copy cleanup"
     [ "$suite" != create_before_destroy ] || scenarios="$scenarios restore restore_swap"
     for FAIL_AT in $scenarios; do
         [ -z "$SCENARIO_FILTER" ] || [ "$FAIL_AT" = "$SCENARIO_FILTER" ] || continue

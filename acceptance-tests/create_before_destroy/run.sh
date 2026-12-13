@@ -189,7 +189,7 @@ run_plan_expect_replace() {
 
     local output
     local rc=0
-    output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" plan --detailed-exitcode . 2>&1) || rc=$?
+    output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" plan --detailed-exitcode . 2>&1) || rc=$? # plan-verify-check: allow expects a replacement diff
 
     if [ $rc -ne 2 ]; then
         echo "FAIL"
@@ -445,32 +445,13 @@ assert_acm_validation_record_present() {
 }
 
 run_plan_verify() {
-    local work_dir="$1"
-    local description="$2"
-
-    printf "  %-55s " "$description"
-
-    local output
-    local rc
-    output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" plan --detailed-exitcode . 2>&1) || rc=$?
-    rc=${rc:-0}
-
-    if [ $rc -eq 2 ]; then
-        echo "FAIL"
-        echo "  ERROR: Post-apply plan detected changes (not idempotent):"
-        echo "  $output"
-        TOTAL_FAILED=$((TOTAL_FAILED + 1))
-        return 1
-    elif [ $rc -ne 0 ]; then
-        echo "FAIL"
-        echo "  ERROR: $output"
-        TOTAL_FAILED=$((TOTAL_FAILED + 1))
-        return 1
+    if carina_plan_verify_report "$1" "$2" with_account_creds; then
+        TOTAL_PASSED=$((TOTAL_PASSED + 1))
+        return 0
     fi
 
-    echo "OK"
-    TOTAL_PASSED=$((TOTAL_PASSED + 1))
-    return 0
+    TOTAL_FAILED=$((TOTAL_FAILED + 1))
+    return 1
 }
 
 # destroy_work_dir: destroy resources in work_dir, retrying to handle dependencies
