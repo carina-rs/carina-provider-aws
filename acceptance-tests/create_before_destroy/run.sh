@@ -192,10 +192,7 @@ assert_identifiers() {
 
 prefix_cascade_name_attr() {
     case "$1" in
-        prefix_cascade_delete_first)
-            echo "iam.Role role_name"
-            ;;
-        prefix_cascade_cbd|prefix_cascade_prefix_change|prefix_cascade_unchanged_read)
+        prefix_cascade_delete_first|prefix_cascade_cbd|prefix_cascade_prefix_change|prefix_cascade_unchanged_read)
             echo "iam.Role role_name"
             ;;
         *) return 1 ;;
@@ -744,6 +741,29 @@ run_test() {
             ACTIVE_WORK_DIR=""
             return 1
         fi
+
+        local step1_consumer_prefix=""
+        case "$test_name" in
+            prefix_cascade_delete_first) step1_consumer_prefix="carina-acc-test-pfx-del-" ;;
+            prefix_cascade_cbd) step1_consumer_prefix="carina-acc-test-pfx-cbd-" ;;
+            prefix_cascade_prefix_change) step1_consumer_prefix="carina-acc-test-pfx-chg-" ;;
+            prefix_cascade_unchanged_read) step1_consumer_prefix="carina-acc-test-pfx-u.carina-rs-test.com" ;;
+        esac
+
+        printf "  %-55s " "assert: step-1 name starts with the prefix"
+        if [[ "$old_consumer_name" == "$step1_consumer_prefix"* ]]; then
+            echo "OK"
+            TOTAL_PASSED=$((TOTAL_PASSED + 1))
+        else
+            echo "FAIL"
+            echo "  ERROR: consumer name does not start with the step-1 prefix:"
+            echo "    expected: name starting with '$step1_consumer_prefix'"
+            echo "    actual:   $old_consumer_name"
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
     fi
 
     # Swap in step2 config (providers are the same, lock already present)
@@ -784,9 +804,9 @@ run_test() {
 
     # Step 2a: Plan modified config and verify it is a replacement
     local expected_plan_lines=""
-    if [ "$test_name" = "prefix_cascade_delete_first" ]; then
+    if [ "$test_name" = "prefix_cascade_delete_first" ] || [ "$test_name" = "prefix_cascade_prefix_change" ]; then
         expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n-/+ aws.iam.Role pfx_role'
-    elif [ "$test_name" = "prefix_cascade_cbd" ] || [ "$test_name" = "prefix_cascade_prefix_change" ]; then
+    elif [ "$test_name" = "prefix_cascade_cbd" ]; then
         expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n+/- aws.iam.Role pfx_role'
     elif [ "$test_name" = "prefix_cascade_unchanged_read" ]; then
         expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n~ aws.iam.Role pfx_role'
@@ -1047,11 +1067,11 @@ run_test "prefix_cascade_cbd" \
     "$SCRIPT_DIR/prefix_cascade_cbd_step2.crn" \
     "Test 7: IAM Role with role_name_prefix in a create_before_destroy cascade (new name)" || true
 
-# Test 8: IAM Role - A cascade and prefix change use the new prefix.
+# Test 8: IAM Role - A delete-first cascade and prefix change use the new prefix.
 run_test "prefix_cascade_prefix_change" \
     "$SCRIPT_DIR/prefix_cascade_prefix_change_step1.crn" \
     "$SCRIPT_DIR/prefix_cascade_prefix_change_step2.crn" \
-    "Test 8: cascade and prefix change in one plan (new name from the new prefix)" || true
+    "Test 8: cascade and prefix change in one plan, delete-first (new name from the new prefix)" || true
 
 # Test 9: IAM Role - An unchanged prefix read keeps the name (carina-rs/carina#4734).
 run_test "prefix_cascade_unchanged_read" \
