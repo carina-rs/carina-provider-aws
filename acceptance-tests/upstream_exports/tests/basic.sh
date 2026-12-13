@@ -64,9 +64,7 @@ redact_output() {
     echo "Test: upstream_state / exports"
     echo ""
 
-    # Register downstream first: orphan cleanup relies on this order and skips
-    # later entries in the same run/account after a failure to preserve upstream state.
-    # --filter upstream_exports/upstream alone selects only the upstream.
+    # Register downstream first so orphan cleanup visits it before upstream.
     UPSTREAM_ENTRY_NAME="test_$((CARINA_CUSTOM_TEST_INDEX + 1))"
     CONFIG_DIR=$(mktemp -d)
     # shellcheck disable=SC2016
