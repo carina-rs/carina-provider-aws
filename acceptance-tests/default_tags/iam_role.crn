@@ -1,0 +1,32 @@
+# iam.Role: tags sent as a Key/Value list on CreateRole.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+
+  default_tags = {
+    Environment = 'acceptance-test'
+    Owner       = 'carina-default'
+    Suite       = 'default-tags'
+  }
+}
+
+aws.iam.Role {
+  role_name = 'carina-acc-test-default-tags-role'
+
+  assume_role_policy_document = {
+    version = aws.iam.PolicyDocument.Version.2012_10_17
+    statement {
+      effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
+      principal = {
+        service = 'lambda.amazonaws.com'
+      }
+
+      action = 'sts:AssumeRole'
+    }
+  }
+
+  tags = {
+    Owner = 'authored-owner'
+  }
+}
