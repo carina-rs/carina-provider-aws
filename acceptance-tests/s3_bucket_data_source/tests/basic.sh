@@ -48,6 +48,7 @@ prepare_work_dir "$WORK_DIR"
 run_step "step0: init (resolve provider)" "$CARINA_BIN" init .
 
 run_step "step1: apply (creates new + reads existing)" "$CARINA_BIN" apply --auto-approve .
+run_plan_verify_step "step1: plan-verify (no changes)" "$WORK_DIR"
 
 # carina#3266 prunes data-source read artifact rows from state.resources;
 # only the managed bucket is persisted. Data-source values are proven

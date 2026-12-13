@@ -248,6 +248,8 @@ cp "$SHARED_DIR/_provider_env.sh" \
     "$renamed_clone_source/acceptance-tests/shared/_provider_env.sh"
 cp "$SHARED_DIR/_run_registry.sh" \
     "$renamed_clone_source/acceptance-tests/shared/_run_registry.sh"
+cp "$SHARED_DIR/_plan_verify.sh" \
+    "$renamed_clone_source/acceptance-tests/shared/_plan_verify.sh"
 printf '%s\n' 'version = "0.0.0"' > "$renamed_clone_source/Cargo.toml"
 git init -q -b main "$renamed_clone_source"
 git -C "$renamed_clone_source" add Cargo.toml acceptance-tests
@@ -425,6 +427,7 @@ mkdir -p "$standalone_root/acceptance-tests/shared" \
     "$standalone_root/acceptance-tests/sample" "$standalone_root/bin"
 cp "$RUN_TESTS" "$standalone_root/acceptance-tests/run-tests.sh"
 cp "$SHARED_DIR/_run_registry.sh" "$standalone_root/acceptance-tests/shared/_run_registry.sh"
+cp "$SHARED_DIR/_plan_verify.sh" "$standalone_root/acceptance-tests/shared/_plan_verify.sh"
 cp "$SHARED_DIR/_provider_env.sh" "$standalone_root/acceptance-tests/shared/_provider_env.sh"
 printf '%s\n' 'version = "0.0.0"' > "$standalone_root/Cargo.toml"
 printf '%s\n' 'provider aws {' '}' \

@@ -24,6 +24,7 @@ cd "$WORK_DIR"
 prepare_work_dir "$WORK_DIR"
 run_step "step0: init (resolve provider)" "$CARINA_BIN" init .
 run_step "step1: apply (create source + consumer)" "$CARINA_BIN" apply --auto-approve .
+run_plan_verify_step "step1: plan-verify (no changes)" "$WORK_DIR"
 
 assert_state_resource_count "assert: 2 resources in state" "2" "$WORK_DIR"
 

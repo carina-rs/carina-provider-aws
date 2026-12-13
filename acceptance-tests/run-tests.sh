@@ -89,6 +89,7 @@ resolve_sibling_base() {
 }
 
 source "$SCRIPT_DIR/shared/_run_registry.sh"
+source "$SCRIPT_DIR/shared/_plan_verify.sh"
 
 # ── Parse options ─────────────────────────────────────────────────────
 ACCOUNT_START=""
@@ -853,8 +854,8 @@ if [ "$COMMAND" = "full" ]; then
 
                 # Post-apply plan verification (idempotency check)
                 echo "RUNNING plan-verify $REL_PATH"
-                PLAN_OUTPUT=$(cd "$CURRENT_STATE_DIR" && with_account_creds "$ACCOUNT" "$CARINA_BIN" plan --detailed-exitcode "$CURRENT_STATE_DIR" 2>&1)
-                PLAN_RC=$?
+                PLAN_RC=0
+                carina_plan_verify "$CURRENT_STATE_DIR" PLAN_OUTPUT with_account_creds "$ACCOUNT" || PLAN_RC=$?
                 if [ $INTERRUPTED -eq 1 ]; then
                     break
                 fi
@@ -1036,8 +1037,7 @@ for TEST_FILE in "${TESTS[@]}"; do
             # Post-apply plan verification (idempotency check)
             # Use || to capture non-zero exit codes without triggering set -e
             PLAN_RC=0
-            PLAN_OUTPUT=$(cd "$STATE_DIR" && with_account_creds "$SINGLE_ACCOUNT" \
-                "$CARINA_BIN" plan --detailed-exitcode "$TARGET_PATH" 2>&1) || PLAN_RC=$?
+            carina_plan_verify "$STATE_DIR" PLAN_OUTPUT with_account_creds "$SINGLE_ACCOUNT" || PLAN_RC=$?
             if [ $PLAN_RC -eq 2 ]; then
                 echo "FAIL (plan-verify)"
                 ERRORS+=("$REL_PATH: Post-apply plan detected changes (not idempotent): $PLAN_OUTPUT (registry: $STATE_DIR)")

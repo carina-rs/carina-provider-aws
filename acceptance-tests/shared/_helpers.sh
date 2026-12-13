@@ -17,6 +17,7 @@ PROJECT_ROOT="$(cd "$HELPERS_DIR/../.." && pwd)"
 # Registry/state helpers are kept in a side-effect-free shared file so the
 # top-level runner can use them without inheriting this file's EXIT trap.
 source "$HELPERS_DIR/_run_registry.sh"
+source "$HELPERS_DIR/_plan_verify.sh"
 
 # See run-tests.sh for the rationale: `$PROJECT_ROOT/..` breaks when
 # the script is invoked from a `git worktree` worktree
@@ -200,6 +201,20 @@ run_step() {
         echo "FAIL"
         TEST_FAILED=$((TEST_FAILED + 1))
     fi
+}
+
+# run_plan_verify_step: post-apply plan must show no changes (counts TEST_PASSED/TEST_FAILED).
+# Args: description [work_dir, default $(pwd)]
+run_plan_verify_step() {
+    local description="$1"
+    local work_dir="${2:-$(pwd)}"
+
+    if carina_plan_verify_report "$work_dir" "$description"; then
+        TEST_PASSED=$((TEST_PASSED + 1))
+    else
+        TEST_FAILED=$((TEST_FAILED + 1))
+    fi
+    return 0
 }
 
 # carina_state_query: Extract exactly one non-empty value from local state.

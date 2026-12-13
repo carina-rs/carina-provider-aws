@@ -64,17 +64,7 @@ prepare_work_dir "$WORK_DIR"
 run_step "step0: init (resolve provider)" "$CARINA_BIN" init .
 run_step "step1: apply (reads existing role)" "$CARINA_BIN" apply --auto-approve .
 
-printf "  %-50s" "step2: plan-verify (no changes)"
-PLAN_RC=0
-PLAN_OUTPUT=$("$CARINA_BIN" plan --detailed-exitcode . 2>&1) || PLAN_RC=$?
-if [ "$PLAN_RC" -eq 0 ]; then
-    echo "OK"
-    TEST_PASSED=$((TEST_PASSED + 1))
-else
-    echo "FAIL (exit $PLAN_RC)"
-    echo "$PLAN_OUTPUT"
-    TEST_FAILED=$((TEST_FAILED + 1))
-fi
+run_plan_verify_step "step2: plan-verify (no changes)" "$WORK_DIR"
 
 # carina#3266 prunes data-source read artifact rows from state.resources;
 # only the managed consumer role is persisted.
