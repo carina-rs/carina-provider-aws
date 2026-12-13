@@ -1,0 +1,19 @@
+# ec2.Vpc: tags sent as TagSpecifications on CreateVpc (EC2 tag API).
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+
+  default_tags = {
+    Environment = 'acceptance-test'
+    Owner       = 'carina-default'
+    Suite       = 'default-tags'
+  }
+}
+
+aws.ec2.Vpc {
+  cidr_block = '10.250.0.0/16'
+
+  tags = {
+    Owner = 'authored-owner'
+  }
+}

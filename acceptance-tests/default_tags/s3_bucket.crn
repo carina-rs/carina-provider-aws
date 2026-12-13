@@ -1,0 +1,19 @@
+# s3.Bucket: tags written through PutBucketTagging (whole-set replacement).
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+
+  default_tags = {
+    Environment = 'acceptance-test'
+    Owner       = 'carina-default'
+    Suite       = 'default-tags'
+  }
+}
+
+aws.s3.Bucket {
+  bucket = 'carina-acc-test-aws-default-tags-bucket'
+
+  tags = {
+    Owner = 'authored-owner'
+  }
+}

@@ -1,0 +1,20 @@
+# logs.LogGroup: tags sent as a map on CreateLogGroup.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+
+  default_tags = {
+    Environment = 'acceptance-test'
+    Owner       = 'carina-default'
+    Suite       = 'default-tags'
+  }
+}
+
+aws.logs.LogGroup {
+  log_group_name    = '/acceptance-test/default-tags-log-group'
+  retention_in_days = 1
+
+  tags = {
+    Owner = 'authored-owner'
+  }
+}
