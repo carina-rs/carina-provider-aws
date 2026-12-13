@@ -31,6 +31,7 @@ redact_output() {
     # Called by the EXIT trap below.
     # shellcheck disable=SC2329
     cleanup_upstream_exports() {
+        local exit_status=$?
         local work_dir
 
         if [ -n "$CONFIG_DIR" ]; then
@@ -38,12 +39,15 @@ redact_output() {
         fi
         ACTIVE_WORK_DIR=""
         for work_dir in "$DOWN_DIR" "$UP_DIR"; do
-            if [ -n "$work_dir" ] && [ -d "$work_dir" ] && \
+            if [ -z "$work_dir" ]; then
+                continue
+            fi
+            if [ "$work_dir" = "$UP_DIR" ] && [ -n "$DOWN_DIR" ]; then
+                echo "  Upstream retained because the downstream registry entry could not be released: $UP_DIR" >&2
+                continue
+            fi
+            if [ -d "$work_dir" ] && \
                compgen -G "$work_dir/*.crn" >/dev/null; then
-                if [ "$work_dir" = "$UP_DIR" ] && ! downstream_state_is_empty; then
-                    echo "  Upstream retained because the downstream still has state: $UP_DIR" >&2
-                    continue
-                fi
                 echo "  Cleanup: destroying resources..."
                 (
                     cd "$work_dir" || exit 1
@@ -55,9 +59,18 @@ redact_output() {
                         "$CARINA_BIN" destroy --auto-approve . >/dev/null 2>&1 || true
                     fi
                 ) || true
+            fi
+            if release_acceptance_work_dir "$work_dir"; then
+                if [ "$work_dir" = "$DOWN_DIR" ]; then
+                    DOWN_DIR=""
+                else
+                    UP_DIR=""
+                fi
+            else
                 echo "  Registry entry retained after EXIT cleanup: $work_dir" >&2
             fi
         done
+        return "$exit_status"
     }
     trap cleanup_upstream_exports EXIT
 
