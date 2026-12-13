@@ -13,9 +13,11 @@ trap 'rm -rf "$TEST_TMP"' EXIT
 export TEST_TMP
 mkdir -p "$TEST_TMP/acceptance-tests/shared"
 cp "$SCRIPT_DIR/../shared/_plan_verify.sh" "$TEST_TMP/acceptance-tests/shared/_plan_verify.sh"
+cp "$SCRIPT_DIR/../shared/_previous_release.sh" "$TEST_TMP/acceptance-tests/shared/_previous_release.sh"
 
 cat > "$TEST_TMP/acceptance-tests/shared/_helpers.sh" <<'STUB'
 source "$TEST_TMP/acceptance-tests/shared/_plan_verify.sh"
+source "$TEST_TMP/acceptance-tests/shared/_previous_release.sh"
 CARINA_BIN="$TEST_TMP/carina-stub"
 INJECTION_INDEX=0
 REGISTRATION_INDEX=0

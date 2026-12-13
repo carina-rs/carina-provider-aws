@@ -48,6 +48,8 @@ jobs:
         run: bash acceptance-tests/shell-tests/plan_verify_helpers.sh
       - name: Test multi-step acceptance runners
         run: bash acceptance-tests/shell-tests/multi_step_runners.sh
+      - name: Test previous-release acceptance helpers
+        run: bash acceptance-tests/shell-tests/previous_release.sh
       - name: Reject plan-verify outside the shared helper
         run: bash acceptance-tests/shell-tests/no_bare_plan_test.sh
       - run: cargo test --no-run
