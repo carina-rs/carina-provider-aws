@@ -7,6 +7,21 @@ carina_previous_release_enabled() {
     [ "${CARINA_PREVIOUS_RELEASE:-}" = 1 ]
 }
 
+# Args: repository
+_carina_previous_release_repository_root() {
+    local repository="$1" common_dir repository_root
+
+    common_dir=$(git -C "$repository" rev-parse --path-format=absolute --git-common-dir) || return 1
+    repository_root=$(cd "$(dirname "$common_dir")" && pwd -P) || return 1
+    # Bare repositories and nonstandard Git directories have no main tree here.
+    if [ "$(basename "$common_dir")" != .git ] ||
+       [ "$(git -C "$repository_root" rev-parse --show-toplevel 2>/dev/null)" != "$repository_root" ]; then
+        echo "ERROR: cannot resolve main working tree for repository: $repository" >&2
+        return 1
+    fi
+    printf '%s\n' "$repository_root"
+}
+
 # Args: repository tag output_variable
 _carina_previous_release_worktree() {
     local repository="$1" tag="$2" output_variable="$3"
@@ -95,8 +110,8 @@ carina_previous_release_prepare() {
     local previous_bin="${CARINA_PREVIOUS_BIN:-}" previous_wasm="${CARINA_PREVIOUS_PROVIDER_WASM:-}"
     local bin_origin="local build" wasm_origin="local build"
 
-    provider_repository=$(cd "$1" && pwd -P) || return 1
-    carina_repository=$(cd "${CARINA_REPO:-$(resolve_sibling_base)/carina}" && pwd -P) || return 1
+    provider_repository=$(_carina_previous_release_repository_root "$1") || return 1
+    carina_repository=$(_carina_previous_release_repository_root "${CARINA_REPO:-$(resolve_sibling_base)/carina}") || return 1
     # Validate both overrides before doing any worktree or build work.
     if [ -n "$previous_bin" ]; then
         _carina_previous_release_file "$previous_bin" executable previous_bin CARINA_PREVIOUS_BIN || return 1

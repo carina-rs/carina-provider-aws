@@ -40,6 +40,16 @@ fixture_commit() {
     "$REAL_GIT" -C "$1" -c user.name=Fixture -c user.email=fixture@example.invalid \
         -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm "$2"
 }
+fixture_linked_worktree() {
+    local repository="$1" worktree_path="$2"
+    local git_dir="$repository/.git/worktrees/$(basename "$worktree_path")"
+    # Supply real linked-worktree metadata without performing a checkout.
+    mkdir -p "$git_dir" "$worktree_path"
+    printf 'gitdir: %s\n' "$git_dir" > "$worktree_path/.git"
+    printf '../..\n' > "$git_dir/commondir"
+    printf '%s\n' "$worktree_path/.git" > "$git_dir/gitdir"
+    "$REAL_GIT" -C "$repository" rev-parse HEAD > "$git_dir/HEAD"
+}
 "$REAL_GIT" -C "$CARINA_REPO" init -q
 for tag in v0.17.0 v0.18.0 v0.19.0-rc.1 v0.19.0; do
     printf '# %s\n' "$tag" > "$CARINA_REPO/Cargo.toml"
@@ -219,6 +229,68 @@ echo "PASS: no lower tag, no matching provider pin, and missing explicit tags fa
     assert_no_build
 )
 echo "PASS: missing or non-executable prebuilt overrides fail without building"
+
+(
+    prebuilt_case
+    bare_repository="$TEST_TMP/bare/.git"
+    "$REAL_GIT" init --bare -q "$bare_repository"
+    "$REAL_GIT" init -q --separate-git-dir="$TEST_TMP/separate.git" "$TEST_TMP/separate"
+    assert_fails 'cannot resolve main working tree' \
+        carina_previous_release_prepare "$bare_repository" carina-provider-aws
+    assert_fails 'cannot resolve main working tree' \
+        carina_previous_release_prepare "$TEST_TMP/separate" carina-provider-aws
+    CARINA_REPO="$bare_repository"
+    assert_fails 'cannot resolve main working tree' prepare
+    assert_no_build
+)
+echo "PASS: bare repositories and separate Git directories fail without building"
+
+(
+    reset_case
+    provider_linked="$PROVIDER_REPO/.worktrees/candidate-provider"
+    provider_previous="$PROVIDER_REPO/.worktrees/prev-release-v0.13.0"
+    fixture_linked_worktree "$PROVIDER_REPO" "$provider_linked"
+    assert_equal "linked provider common directory" "$PROVIDER_REPO/.git" \
+        "$("$REAL_GIT" -C "$provider_linked" rev-parse --path-format=absolute --git-common-dir)"
+    CARINA_PREVIOUS_BIN="$PREBUILT_BIN"
+    CARINA_PREVIOUS_TARGET_ROOT="$TEST_TMP/linked-targets"
+    carina_previous_release_prepare "$provider_linked" carina-provider-aws >/dev/null
+    assert_contains "linked provider creates worktree in main repository" "$(cat "$GIT_LOG")" \
+        "worktree|$PROVIDER_REPO|$provider_previous|v0.13.0"
+    assert_equal "linked provider artifact uses main repository name" \
+        "$CARINA_PREVIOUS_TARGET_ROOT/provider/prev-release-v0.13.0/wasm32-wasip2/release/carina-provider-aws.wasm" \
+        "$CARINA_PREVIOUS_PROVIDER_WASM"
+    assert_contains "linked provider build directory" "$(cat "$BUILD_LOG")" \
+        "cargo|$provider_previous|$CARINA_PREVIOUS_TARGET_ROOT/provider/prev-release-v0.13.0|build -p carina-provider-aws --target wasm32-wasip2 --release"
+    [ ! -e "$provider_linked/.worktrees" ] || fail "created a worktree inside the linked provider worktree"
+    reset_case
+    CARINA_PREVIOUS_BIN="$PREBUILT_BIN"
+    carina_previous_release_prepare "$provider_linked" carina-provider-aws >/dev/null
+    [ ! -s "$BUILD_LOG" ] && [ ! -s "$GIT_LOG" ] || fail "linked provider did not reuse main repository worktree and build"
+)
+echo "PASS: linked provider worktree uses main repository worktree and target paths, then reuses them"
+
+(
+    reset_case
+    main_carina="$CARINA_REPO"
+    CARINA_REPO="$main_carina/.worktrees/candidate-carina"
+    carina_previous="$main_carina/.worktrees/prev-release-v0.17.0"
+    fixture_linked_worktree "$main_carina" "$CARINA_REPO"
+    CARINA_PREVIOUS_TAG=v0.17.0
+    CARINA_PREVIOUS_PROVIDER_WASM="$PREBUILT_WASM"
+    CARINA_PREVIOUS_TARGET_ROOT="$TEST_TMP/linked-carina-targets"
+    prepare >/dev/null
+    assert_contains "linked carina creates worktree in main repository" "$(cat "$GIT_LOG")" \
+        "worktree|$main_carina|$carina_previous|v0.17.0"
+    assert_contains "linked carina initializes main repository submodules" "$(cat "$GIT_LOG")" \
+        "submodule|$carina_previous"
+    assert_equal "linked carina artifact uses main repository name" \
+        "$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.17.0/release/carina" "$CARINA_PREVIOUS_BIN"
+    assert_contains "linked carina build directory" "$(cat "$BUILD_LOG")" \
+        "cargo|$carina_previous|$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.17.0|build --release -p carina-cli"
+    [ ! -e "$CARINA_REPO/.worktrees" ] || fail "created a worktree inside the linked carina worktree"
+)
+echo "PASS: linked carina worktree uses main repository worktree and target paths"
 
 (
     reset_case
