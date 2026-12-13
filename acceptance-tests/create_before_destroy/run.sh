@@ -8,6 +8,8 @@
 #   ec2_vpc - Replacement is rejected for a conflicting resource
 #   ec2_security_group - Replacement succeeds with a fresh name from group_name_prefix
 #   acm_certificate - Dependents promote a coexisting certificate replacement to CBD
+#   acm_wait_cascade - Certificate replacement cascades to a reader through a wait
+#   iam_role_wait_fixed_name - Replacement is rejected for a fixed-name role read through a wait
 #
 # Filter (optional): substring to match test names (e.g. "ec2_vpc")
 #
@@ -184,6 +186,7 @@ assert_identifiers() {
 run_plan_expect_replace() {
     local work_dir="$1"
     local description="$2"
+    local expected_lines="${3:-}"
 
     printf "  %-55s " "$description"
 
@@ -205,6 +208,20 @@ run_plan_expect_replace() {
         echo "  $output"
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
         return 1
+    fi
+
+    if [ -n "$expected_lines" ]; then
+        local expected_line
+        while IFS= read -r expected_line; do
+            if ! grep -Fq -- "$expected_line" <<< "$output"; then
+                echo "FAIL"
+                echo "  ERROR: replacement plan is missing expected line:"
+                echo "    $expected_line"
+                echo "  $output"
+                TOTAL_FAILED=$((TOTAL_FAILED + 1))
+                return 1
+            fi
+        done <<< "$expected_lines"
     fi
 
     echo "OK"
@@ -589,7 +606,7 @@ run_test() {
 
     local old_acm_certificate_arn=""
     local old_acm_validation_record_name="" old_acm_validation_record_value=""
-    if [ "$test_name" = "acm_certificate" ]; then
+    if [ "$test_name" = "acm_certificate" ] || [ "$test_name" = "acm_wait_cascade" ]; then
         if ! old_acm_certificate_arn=$(get_acm_certificate_arn "$work_dir"); then
             echo "  assert: read certificate ARN after step 1             FAIL"
             echo "  ERROR: expected exactly 1 acm.Certificate with an ARN in state"
@@ -598,7 +615,9 @@ run_test() {
             ACTIVE_WORK_DIR=""
             return 1
         fi
+    fi
 
+    if [ "$test_name" = "acm_certificate" ]; then
         if ! old_acm_validation_record_name=$(get_acm_validation_record_name "$work_dir") || \
             ! old_acm_validation_record_value=$(get_acm_validation_record_value "$work_dir"); then
             echo "  assert: read validation record after step 1           FAIL"
@@ -647,7 +666,11 @@ run_test() {
     fi
 
     # Step 2a: Plan modified config and verify it is a replacement
-    if ! run_plan_expect_replace "$work_dir" "step2: plan replace"; then
+    local expected_plan_lines=""
+    if [ "$test_name" = "acm_wait_cascade" ]; then
+        expected_plan_lines=$'cert_ready\n~ aws.logs.LogGroup'
+    fi
+    if ! run_plan_expect_replace "$work_dir" "step2: plan replace" "$expected_plan_lines"; then
         destroy_work_dir "$work_dir"
         ACTIVE_WORK_DIR=""
         return 1
@@ -696,7 +719,7 @@ run_test() {
         return 1
     fi
 
-    if [ "$test_name" = "acm_certificate" ]; then
+    if [ "$test_name" = "acm_certificate" ] || [ "$test_name" = "acm_wait_cascade" ]; then
         if ! assert_acm_certificate_replaced \
             "$work_dir" "assert: one certificate with a new ARN" "$old_acm_certificate_arn" || \
             ! assert_acm_certificate_deleted \
@@ -705,11 +728,34 @@ run_test() {
             ACTIVE_WORK_DIR=""
             return 1
         fi
+    fi
 
+    if [ "$test_name" = "acm_certificate" ]; then
         # carina-rs/carina#4283: deleting the old record must preserve the shared CNAME.
         if ! assert_acm_validation_record_present \
             "$work_dir" "assert: validation record survives replacement" \
             "$old_acm_validation_record_name" "$old_acm_validation_record_value"; then
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
+    fi
+
+    if [ "$test_name" = "acm_wait_cascade" ]; then
+        local new_acm_certificate_arn="" reader_cert_arn=""
+        printf "  %-55s " "assert: reader tag follows the new certificate"
+        if new_acm_certificate_arn=$(get_acm_certificate_arn "$work_dir") && \
+            reader_cert_arn=$(carina_state_query "$work_dir" \
+                '.resources[] | select(.resource_type == "logs.LogGroup") | .current.attributes.tags.CertArn') && \
+            [ "$reader_cert_arn" = "$new_acm_certificate_arn" ]; then
+            echo "OK"
+            TOTAL_PASSED=$((TOTAL_PASSED + 1))
+        else
+            echo "FAIL"
+            echo "  ERROR: reader tag does not match the new certificate ARN:"
+            echo "    expected: $new_acm_certificate_arn"
+            echo "    actual:   $reader_cert_arn"
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
             destroy_work_dir "$work_dir"
             ACTIVE_WORK_DIR=""
             return 1
@@ -759,6 +805,19 @@ run_test "acm_certificate" \
     "$SCRIPT_DIR/acm_certificate_step1.crn" \
     "$SCRIPT_DIR/acm_certificate_step2.crn" \
     "Test 3: ACM Certificate (dependent-promoted coexisting replacement)" || true
+
+# Test 4: ACM Certificate - Replacement cascades to the reader through a wait.
+run_test "acm_wait_cascade" \
+    "$SCRIPT_DIR/acm_wait_cascade_step1.crn" \
+    "$SCRIPT_DIR/acm_wait_cascade_step2.crn" \
+    "Test 4: ACM Certificate read through a wait (replacement cascades to the reader)" || true
+
+# Test 5: IAM Role - A fixed-name replacement read only through a wait is rejected.
+run_test "iam_role_wait_fixed_name" \
+    "$SCRIPT_DIR/iam_role_wait_fixed_name_step1.crn" \
+    "$SCRIPT_DIR/iam_role_wait_fixed_name_step2.crn" \
+    "Test 5: IAM Role with a fixed name read only through a wait (replacement rejected)" \
+    "must be replaced before it is deleted (create before destroy)" || true
 
 echo "════════════════════════════════════════"
 echo "Total: $TOTAL_PASSED passed, $TOTAL_FAILED failed"

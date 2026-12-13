@@ -1,0 +1,48 @@
+# IAM Role with a fixed name read only through a wait (step 2: reject replacement)
+#
+# role_name is unique and fixed, and the log group reads the role only through
+# the wait binding. Step 2 changes create-only description, so the role must
+# be replaced; the replacement cannot coexist with the original, so plan must
+# reject it with the create-before-destroy error (carina-rs/carina#4705).
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let role = aws.iam.Role {
+  role_name = 'carina-acc-test-cbd-wait-fixed'
+
+  assume_role_policy_document = {
+    version = aws.iam.PolicyDocument.Version.2012_10_17
+    statement {
+      effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
+      principal = {
+        service = 'ec2.amazonaws.com'
+      }
+
+      action = 'sts:AssumeRole'
+    }
+  }
+
+  description = 'Carina wait fixed-name role v2'
+  path        = '/carina-acc/'
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+let role_ready = wait role {
+  until = role.path == '/carina-acc/'
+}
+
+aws.logs.LogGroup {
+  log_group_name    = '/carina/acceptance-test/cbd-wait-fixed-consumer'
+  retention_in_days = 7
+
+  tags = {
+    Environment = 'acceptance-test'
+    RoleArn     = role_ready.arn
+  }
+}
