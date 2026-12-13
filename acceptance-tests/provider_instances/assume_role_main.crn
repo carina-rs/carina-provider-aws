@@ -1,0 +1,30 @@
+# Named aws provider instance with assume_role
+#
+# ${ROLE_ARN} is substituted by the test with the role created from
+# assume_role_setup.crn. The queue is created through the assumed role, whose
+# policy allows only the queue carina-acc-test-instances-assumed-allowed.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let assumed = provider aws {
+  region = aws.Region.ap_northeast_1
+
+  assume_role = {
+    role_arn     = '${ROLE_ARN}'
+    session_name = 'carina-acc-test-instances'
+  }
+}
+
+aws.sqs.Queue {
+  queue_name = 'carina-acc-test-instances-assumed-allowed'
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+
+  directives {
+    provider = assumed
+  }
+}
