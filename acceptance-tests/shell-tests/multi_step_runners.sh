@@ -118,7 +118,7 @@ for suite in tag_deletion in_place_update create_before_destroy; do
     case "$suite" in
         tag_deletion) expected=10; destroy_attempts=2 ;;
         in_place_update) expected=6; destroy_attempts=4 ;;
-        create_before_destroy) expected=3; destroy_attempts=2 ;;
+        create_before_destroy) expected=5; destroy_attempts=2 ;;
     esac
 
     scenarios="injection registration init apply plan plan_diff swap copy cleanup"

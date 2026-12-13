@@ -1,0 +1,39 @@
+# ACM Certificate read through a wait - replacement cascade (step 1: initial)
+#
+# The log group reads the certificate only through the wait binding. Step 2
+# changes create-only key_algorithm, so the certificate is replaced; the
+# consumer's update must be cascaded into the same plan under the wait, and
+# one apply must converge (carina-rs/carina#4705).
+#
+# The domain is not delegated, so the certificate never leaves
+# PENDING_VALIDATION; the wait polls for that status so it is satisfied as
+# soon as the certificate exists.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let cert = aws.acm.Certificate {
+  domain_name       = 'carina-acc-test-cbd-wait.carina-rs-test.com'
+  validation_method = aws.acm.Certificate.ValidationMethod.dns
+  key_algorithm     = aws.acm.Certificate.KeyAlgorithm.rsa_2048
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+let cert_ready = wait cert {
+  until   = cert.status == aws.acm.Certificate.Status.pending_validation
+  timeout = 5min
+}
+
+aws.logs.LogGroup {
+  log_group_name    = '/carina/acceptance-test/cbd-wait-consumer'
+  retention_in_days = 7
+
+  tags = {
+    Environment = 'acceptance-test'
+    CertArn     = cert_ready.certificate_arn
+  }
+}
