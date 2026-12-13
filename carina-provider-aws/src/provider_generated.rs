@@ -5,6 +5,7 @@
 
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
+use crate::read_model::AwsReadError;
 use carina_core::provider::{
     AppliedIdentifier, BoxFuture, ProviderError, ProviderResult, ReadOutcome,
 };
@@ -68,10 +69,13 @@ impl Ec2VpcReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2VpcReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2VpcReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2VpcReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             cidr_block,
             instance_tenancy,
@@ -267,10 +271,13 @@ impl Ec2SubnetReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2SubnetReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2SubnetReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2SubnetReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             assign_ipv6_address_on_creation,
             availability_zone,
@@ -344,10 +351,13 @@ impl Ec2InternetGatewayReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2InternetGatewayReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2InternetGatewayReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2InternetGatewayReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             internet_gateway_id,
             applied_identifier,
@@ -403,10 +413,13 @@ impl Ec2RouteTableReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2RouteTableReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2RouteTableReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2RouteTableReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             route_table_id,
             vpc_id,
@@ -478,10 +491,13 @@ impl Ec2RouteReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2RouteReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2RouteReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2RouteReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             destination_cidr_block,
             gateway_id,
@@ -563,10 +579,13 @@ impl Ec2SecurityGroupReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2SecurityGroupReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2SecurityGroupReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2SecurityGroupReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             description,
             group_id,
@@ -709,10 +728,13 @@ impl Ec2SecurityGroupIngressReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2SecurityGroupIngressReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2SecurityGroupIngressReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2SecurityGroupIngressReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             cidr_ipv6,
             description,
@@ -865,10 +887,13 @@ impl Ec2SecurityGroupEgressReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2SecurityGroupEgressReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2SecurityGroupEgressReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2SecurityGroupEgressReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             cidr_ipv6,
             description,
@@ -950,10 +975,13 @@ impl Ec2EgressOnlyInternetGatewayReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2EgressOnlyInternetGatewayReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2EgressOnlyInternetGatewayReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2EgressOnlyInternetGatewayReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             egress_only_internet_gateway_id,
             vpc_id,
@@ -1036,10 +1064,13 @@ impl Ec2EipReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2EipReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2EipReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2EipReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             allocation_id,
             domain,
@@ -1181,10 +1212,13 @@ impl Ec2FlowLogReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2FlowLogReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2FlowLogReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2FlowLogReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             deliver_logs_permission_arn,
             flow_log_id,
@@ -1312,10 +1346,13 @@ impl Ec2NatGatewayReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2NatGatewayReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2NatGatewayReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2NatGatewayReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             allocation_id,
             availability_mode,
@@ -1388,10 +1425,13 @@ impl Ec2SubnetRouteTableAssociationReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2SubnetRouteTableAssociationReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2SubnetRouteTableAssociationReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2SubnetRouteTableAssociationReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             route_table_id,
             subnet_id,
@@ -1468,10 +1508,13 @@ impl Ec2TransitGatewayReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2TransitGatewayReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2TransitGatewayReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2TransitGatewayReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             description,
             options,
@@ -1566,10 +1609,13 @@ impl Ec2TransitGatewayAttachmentReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2TransitGatewayAttachmentReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2TransitGatewayAttachmentReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2TransitGatewayAttachmentReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             options,
             subnet_ids,
@@ -1770,10 +1816,13 @@ impl Ec2VpcEndpointReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2VpcEndpointReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2VpcEndpointReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2VpcEndpointReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             policy_document,
             private_dns_enabled,
@@ -1891,10 +1940,13 @@ impl Ec2VpcPeeringConnectionReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2VpcPeeringConnectionReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2VpcPeeringConnectionReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2VpcPeeringConnectionReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             peer_owner_id,
             peer_vpc_id,
@@ -1985,10 +2037,13 @@ impl Ec2VpnGatewayReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Ec2VpnGatewayReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Ec2VpnGatewayReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Ec2VpnGatewayReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             amazon_side_asn,
             availability_zone,
@@ -2097,10 +2152,13 @@ impl OrganizationsOrganizationReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::OrganizationsOrganizationReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::OrganizationsOrganizationReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::OrganizationsOrganizationReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             arn,
             feature_set,
@@ -2204,10 +2262,13 @@ impl OrganizationsAccountReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::OrganizationsAccountReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::OrganizationsAccountReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::OrganizationsAccountReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             arn,
             email,
@@ -2286,10 +2347,13 @@ impl Route53RecordSetReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::Route53RecordSetReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::Route53RecordSetReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::Route53RecordSetReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             name,
             ttl,
@@ -2412,10 +2476,13 @@ impl IamRoleReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::IamRoleReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::IamRoleReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::IamRoleReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             arn,
             assume_role_policy_document,
@@ -2531,10 +2598,13 @@ impl LogsLogGroupReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::LogsLogGroupReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::LogsLogGroupReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::LogsLogGroupReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             deletion_protection_enabled,
             kms_key_id,
@@ -2666,10 +2736,13 @@ impl AcmCertificateReadFields {
         self,
         resource_id: &ResourceId,
         supplement: crate::read_models_generated::AcmCertificateReadModelSupplement,
-    ) -> ProviderResult<(
-        Option<String>,
-        crate::read_models_generated::AcmCertificateReadModel,
-    )> {
+    ) -> Result<
+        (
+            Option<String>,
+            crate::read_models_generated::AcmCertificateReadModel,
+        ),
+        AwsReadError,
+    > {
         let Self {
             certificate_arn,
             domain_name,
@@ -2841,7 +2914,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = crate::send_models_generated::Ec2InternetGatewayUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2InternetGatewayUpdateParts { tags } =
             input.into_parts();
@@ -2858,7 +2931,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = crate::send_models_generated::Ec2RouteTableUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2RouteTableUpdateParts { tags } = input.into_parts();
         let tags = tags.into_inner();
@@ -2874,7 +2947,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = crate::send_models_generated::Ec2SecurityGroupUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2SecurityGroupUpdateParts { tags } = input.into_parts();
         let tags = tags.into_inner();
@@ -2889,7 +2962,7 @@ impl AwsProvider {
         id: ResourceId,
         identifier: &AppliedIdentifier,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = crate::send_models_generated::OrganizationsOrganizationUpdateInput::decode(to)?;
         let crate::send_models_generated::OrganizationsOrganizationUpdateParts = input.into_parts();
         Ok(self.read_organizations_organization(&id, identifier).await)

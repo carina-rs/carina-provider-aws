@@ -9,7 +9,7 @@ use crate::aws_operation::ClientToken;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::build_tag_specification_with_create_token;
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{empty_map_value, found_managed_read};
+use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2VpcPeeringConnectionReadModelSupplement;
 use crate::send_models_generated::{
     Ec2VpcPeeringConnectionCreateInput, Ec2VpcPeeringConnectionUpdateInput,
@@ -21,7 +21,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -135,7 +135,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2VpcPeeringConnectionUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2VpcPeeringConnectionUpdateParts { tags } =
             input.into_parts();

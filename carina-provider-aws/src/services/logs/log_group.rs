@@ -12,7 +12,7 @@ use carina_core::schema::CompiledResourceSchema;
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::AwsCreateAttempt;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::LogsLogGroupReadModelSupplement;
 use crate::send_models_generated::{LogsLogGroupCreateInput, LogsLogGroupUpdateInput};
 
@@ -22,7 +22,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -201,7 +201,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = LogsLogGroupUpdateInput::decode(to)?;
         let crate::send_models_generated::LogsLogGroupUpdateParts {
             deletion_protection_enabled,

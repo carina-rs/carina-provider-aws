@@ -11,7 +11,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketAclReadModel;
 use crate::send_models_generated::{S3BucketAclCreateInput, S3BucketAclUpdateInput};
 use crate::services::s3::bucket::is_s3_not_configured_error;
@@ -121,7 +121,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let bucket = identifier.as_str();
 
@@ -141,7 +141,9 @@ impl AwsProvider {
                 if is_s3_not_configured_error(&e, "NoSuchBucket") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get bucket ACL", e).for_resource(id.clone()))
+                Err(api_error_with_meta("Failed to get bucket ACL", e)
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -180,7 +182,7 @@ impl AwsProvider {
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let crate::send_models_generated::S3BucketAclUpdateParts { acl } =
             S3BucketAclUpdateInput::decode(to, _schema)?.into_parts();
         let acl = acl.into_inner();
@@ -192,7 +194,7 @@ impl AwsProvider {
         id: &ResourceId,
         bucket: &AppliedIdentifier,
         acl: String,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         self.s3_client

@@ -10,7 +10,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketPublicAccessBlockReadModel;
 use crate::send_models_generated::{
     S3BucketPublicAccessBlockCreateInput, S3BucketPublicAccessBlockUpdateInput,
@@ -27,7 +27,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let bucket = identifier.as_str();
 
         let result = self
@@ -67,7 +67,8 @@ impl AwsProvider {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
                 Err(api_error_with_meta("Failed to get public access block", e)
-                    .for_resource(id.clone()))
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -119,7 +120,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = S3BucketPublicAccessBlockUpdateInput::decode(to)?;
         let crate::send_models_generated::S3BucketPublicAccessBlockUpdateParts {
             block_public_acls,
@@ -154,7 +155,7 @@ impl AwsProvider {
         block_public_policy: Option<bool>,
         ignore_public_acls: Option<bool>,
         restrict_public_buckets: Option<bool>,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let mut builder = PublicAccessBlockConfiguration::builder();

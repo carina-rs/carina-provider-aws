@@ -24,7 +24,7 @@ use carina_plugin_sdk::{DesiredInputs, DesiredScalar, DesiredValue, NativeDesire
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
 use crate::read_models_generated::SqsQueueReadModel;
 use crate::send_models_generated::{SqsQueueCreateInput, SqsQueueUpdateInput};
 // IAM policy doc Struct↔JSON converters are borrowed via pub(crate)
@@ -341,15 +341,16 @@ fn queue_attribute(
 fn required_queue_attribute(
     id: &ResourceId,
     attributes: Option<&HashMap<QueueAttributeName, String>>,
-    dsl_name: &str,
+    dsl_name: &'static str,
     key: &QueueAttributeName,
     kind: AttrKind,
-) -> ProviderResult<Value> {
+) -> Result<Value, AwsReadError> {
     queue_attribute(id, attributes, key, kind)?.ok_or_else(|| {
-        ProviderError::api_error(format!(
-            "GetQueueAttributes(All) omitted required SQS attribute {dsl_name}"
-        ))
-        .for_resource(id.clone())
+        IncompleteRead {
+            id: id.clone(),
+            attribute: dsl_name,
+        }
+        .into()
     })
 }
 
@@ -736,7 +737,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let queue_url = identifier.as_str();
 
@@ -761,7 +762,8 @@ impl AwsProvider {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
                 return Err(api_error_with_meta("Failed to get queue attributes", err)
-                    .for_resource(id.clone()));
+                    .for_resource(id.clone())
+                    .into());
             }
         };
 
@@ -1109,7 +1111,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = SqsQueueUpdateInput::decode(to)?;
         let crate::send_models_generated::SqsQueueUpdateParts {
             content_based_deduplication,

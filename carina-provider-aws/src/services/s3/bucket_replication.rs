@@ -17,7 +17,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, enum_attr_error, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
 use crate::read_models_generated::S3BucketReplicationConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketReplicationConfigurationCreateInput, S3BucketReplicationConfigurationUpdateInput,
@@ -53,7 +53,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let bucket = identifier.as_str();
 
@@ -66,12 +66,12 @@ impl AwsProvider {
 
         match result {
             Ok(output) => {
-                let config = output.replication_configuration().ok_or_else(|| {
-                    ProviderError::api_error(
-                        "GetBucketReplication returned no replication configuration",
-                    )
-                    .for_resource(id.clone())
-                })?;
+                let config = output
+                    .replication_configuration()
+                    .ok_or_else(|| IncompleteRead {
+                        id: id.clone(),
+                        attribute: "rules",
+                    })?;
                 let model = S3BucketReplicationConfigurationReadModel {
                     bucket: crate::read_model::applied_identifier_value(identifier),
                     role: Value::Concrete(ConcreteValue::String(config.role().to_string().into())),
@@ -88,7 +88,8 @@ impl AwsProvider {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
                 Err(api_error_with_meta("Failed to get bucket replication", e)
-                    .for_resource(id.clone()))
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -131,7 +132,7 @@ impl AwsProvider {
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = S3BucketReplicationConfigurationUpdateInput::decode(to)?;
         let crate::send_models_generated::S3BucketReplicationConfigurationUpdateParts {
             role,
@@ -150,7 +151,7 @@ impl AwsProvider {
         role: String,
         rules: &Value,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let rules = match rules {

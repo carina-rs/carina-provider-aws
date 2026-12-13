@@ -7,7 +7,7 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::Ec2RouteReadModelSupplement;
 use crate::send_models_generated::{Ec2RouteCreateInput, Ec2RouteUpdateInput};
 
@@ -17,7 +17,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         // Parse composite identifier: route_table_id|destination_cidr_block
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
@@ -125,7 +125,7 @@ impl AwsProvider {
         id: ResourceId,
         identifier: &AppliedIdentifier,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2RouteUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2RouteUpdateParts {
             gateway_id,

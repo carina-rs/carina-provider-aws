@@ -11,7 +11,7 @@ use crate::aws_operation::ClientToken;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, build_tag_specification_with_create_token, retry_aws_operation};
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{empty_map_value, found_managed_read};
+use crate::read_model::{AwsReadError, IncompleteRead, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2VpcReadModelSupplement;
 use crate::send_models_generated::{Ec2VpcCreateInput, Ec2VpcUpdateInput};
 
@@ -48,7 +48,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
         let applied_identifier = identifier;
@@ -72,11 +72,9 @@ impl AwsProvider {
             let tags = Self::ec2_tags_to_value(vpc.tags()).unwrap_or_else(empty_map_value);
 
             // Get VPC attributes for DNS settings (not in Vpc struct)
-            let vpc_id_str = vpc.vpc_id().ok_or_else(|| {
-                carina_core::provider::ProviderError::api_error(
-                    "DescribeVpcs returned a VPC without VpcId",
-                )
-                .for_resource(id.clone())
+            let vpc_id_str = vpc.vpc_id().ok_or_else(|| IncompleteRead {
+                id: id.clone(),
+                attribute: "vpc_id",
             })?;
             let dns_support = self
                 .ec2_client
@@ -280,7 +278,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2VpcUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2VpcUpdateParts {
             enable_dns_hostnames,

@@ -10,7 +10,7 @@ use crate::aws_operation::ClientToken;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::build_tag_specification_with_create_token;
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{empty_map_value, found_managed_read};
+use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2EipReadModelSupplement;
 use crate::send_models_generated::{Ec2EipCreateInput, Ec2EipUpdateInput};
 
@@ -20,7 +20,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
         let applied_identifier = identifier;
@@ -123,7 +123,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2EipUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2EipUpdateParts { tags } = input.into_parts();
         let tags = tags.into_inner();

@@ -16,7 +16,7 @@ use crate::helpers::{
     optional_int_struct_field, optional_string_list_struct_field,
 };
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{empty_map_value, found_managed_read};
+use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2TransitGatewayReadModelSupplement;
 use crate::send_models_generated::{Ec2TransitGatewayCreateInput, Ec2TransitGatewayUpdateInput};
 
@@ -148,7 +148,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -256,7 +256,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2TransitGatewayUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2TransitGatewayUpdateParts { description, tags } =
             input.into_parts();

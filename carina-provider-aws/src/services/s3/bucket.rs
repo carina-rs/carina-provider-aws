@@ -17,6 +17,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::AwsCreateAttempt;
+use crate::read_model::AwsReadError;
 use crate::read_model::found_data_source_read;
 use crate::read_model::{empty_map_value, found_managed_read};
 use crate::read_models_generated::{S3BucketDataSourceReadModel, S3BucketReadModel};
@@ -145,7 +146,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let name = identifier.as_str();
 
@@ -201,10 +202,12 @@ impl AwsProvider {
                          permissions or the bucket is owned by a different AWS account.",
                         name
                     ))
-                    .for_resource(id.clone())),
+                    .for_resource(id.clone())
+                    .into()),
                     HeadBucketErrorKind::Other => {
                         Err(api_error_with_meta("Failed to read bucket", err)
-                            .for_resource(id.clone()))
+                            .for_resource(id.clone())
+                            .into())
                     }
                 }
             }
@@ -313,7 +316,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let bucket_name = identifier.as_str();
 
         let input = S3BucketUpdateInput::decode(to)?;

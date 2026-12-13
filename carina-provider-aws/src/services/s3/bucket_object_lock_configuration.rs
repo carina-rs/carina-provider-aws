@@ -22,7 +22,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::enum_attr_error;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketObjectLockConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketObjectLockConfigurationCreateInput, S3BucketObjectLockConfigurationUpdateInput,
@@ -35,7 +35,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let bucket = identifier.as_str();
 
@@ -74,7 +74,8 @@ impl AwsProvider {
                 "Failed to get bucket Object Lock configuration",
                 error,
             )
-            .for_resource(id.clone())),
+            .for_resource(id.clone())
+            .into()),
         }
     }
 
@@ -180,7 +181,7 @@ impl AwsProvider {
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = S3BucketObjectLockConfigurationUpdateInput::decode(to, schema)?;
         let crate::send_models_generated::S3BucketObjectLockConfigurationUpdateParts {
             object_lock_enabled,
@@ -206,7 +207,7 @@ impl AwsProvider {
         object_lock_enabled: String,
         rule: Option<&Value>,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         self.ensure_object_lock_versioning_enabled(id, bucket)

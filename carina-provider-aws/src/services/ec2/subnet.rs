@@ -18,7 +18,7 @@ use crate::helpers::{
 #[cfg(test)]
 use crate::helpers::{optional_bool_attr, optional_int_attr};
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{empty_map_value, found_managed_read};
+use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2SubnetReadModelSupplement;
 use crate::send_models_generated::{Ec2SubnetCreateInput, Ec2SubnetUpdateInput};
 use carina_aws_types::sdk::ec2::types::{AttributeBooleanValue, HostnameType};
@@ -230,7 +230,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
         let applied_identifier = identifier;
@@ -476,7 +476,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2SubnetUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2SubnetUpdateParts {
             assign_ipv6_address_on_creation,

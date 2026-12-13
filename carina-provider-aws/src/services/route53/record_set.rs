@@ -23,7 +23,7 @@ use carina_plugin_sdk::{DesiredInputs, DesiredScalar, DesiredValue, DesiredValue
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::Route53RecordSetReadModelSupplement;
 use crate::resend_safety_generated::Route53Client;
 use crate::send_models_generated::{Route53RecordSetCreateInput, Route53RecordSetUpdateInput};
@@ -614,7 +614,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let identity = RecordSetIdentity::parse(identifier).map_err(|error| {
             ProviderError::invalid_input_caused_by("Invalid record set identifier", error)
                 .for_resource(id.clone())
@@ -763,7 +763,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let identity = RecordSetIdentity::parse(identifier).map_err(|error| {
             ProviderError::invalid_input_caused_by("Invalid record set identifier", error)
                 .for_resource(id.clone())
@@ -816,8 +816,10 @@ impl AwsProvider {
 
         // Read current state to get the exact record for deletion.
         // Route 53 DELETE requires the record to match exactly.
-        let ReadOutcome::Found { state: current } =
-            self.read_route53_record_set(&id, identifier).await?
+        let ReadOutcome::Found { state: current } = self
+            .read_route53_record_set(&id, identifier)
+            .await
+            .map_err(AwsReadError::into_provider_error)?
         else {
             return Ok(());
         };
@@ -1288,7 +1290,8 @@ mod tests {
             let read_error = provider
                 .read_route53_record_set(&id, &identifier)
                 .await
-                .expect_err("malformed read identity must be rejected");
+                .expect_err("malformed read identity must be rejected")
+                .into_provider_error();
             let update_error = provider
                 .update_route53_record_set(
                     id.clone(),

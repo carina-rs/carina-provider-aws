@@ -15,7 +15,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketNotificationConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketNotificationConfigurationCreateInput, S3BucketNotificationConfigurationUpdateInput,
@@ -27,7 +27,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let bucket = identifier.as_str();
 
         let result = self
@@ -78,7 +78,8 @@ impl AwsProvider {
                 }
                 Err(
                     api_error_with_meta("Failed to get bucket notification configuration", e)
-                        .for_resource(id.clone()),
+                        .for_resource(id.clone())
+                        .into(),
                 )
             }
         }
@@ -134,7 +135,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = S3BucketNotificationConfigurationUpdateInput::decode(to)?;
         let crate::send_models_generated::S3BucketNotificationConfigurationUpdateParts {
             event_bridge_configuration,
@@ -169,7 +170,7 @@ impl AwsProvider {
         lambda_function_configurations: Option<&Value>,
         queue_configurations: Option<&Value>,
         topic_configurations: Option<&Value>,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let topics = match topic_configurations {
