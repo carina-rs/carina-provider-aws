@@ -172,9 +172,10 @@ def pins_carina(data, commit):
 
 try:
     if not carina_tag:
-        match = re.fullmatch(r"carina\s+\S+\s+\(([0-9a-fA-F]+)(?:\s+[^)]*)?\)", candidate)
+        match = re.fullmatch(r"carina\s+\S+\s+\(([0-9a-fA-F]+)(?:-dirty)?(?:\s+[^)]*)?\)", candidate)
         if not match:
-            raise ValueError(f"cannot parse candidate carina commit hash: {candidate!r}")
+            raise ValueError(f"cannot parse candidate carina commit hash: {candidate!r}; "
+                             "set CARINA_PREVIOUS_TAG to choose the previous tag explicitly")
         try:
             candidate_commit = git(carina_repo, "rev-parse", "--verify", f"{match[1]}^{{commit}}")
         except subprocess.CalledProcessError:

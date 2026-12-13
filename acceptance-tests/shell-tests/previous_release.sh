@@ -223,6 +223,18 @@ echo "PASS: candidate at v0.19.0 selects v0.18.0, matching stable provider pin a
 
 (
     prebuilt_case
+    prepare >/dev/null
+    clean_tag="$CARINA_PREVIOUS_CARINA_TAG"
+    export STUB_CANDIDATE_COMMIT="${CARINA_19:0:12}-dirty"
+    prepare >/dev/null
+    assert_equal "dirty candidate selects the same previous tag as its clean commit" "$clean_tag" "$CARINA_PREVIOUS_CARINA_TAG"
+    assert_equal "dirty candidate provider pin" v0.13.0 "$CARINA_PREVIOUS_PROVIDER_TAG"
+    assert_no_build
+)
+echo "PASS: dirty candidate selects the same previous tag as its clean commit"
+
+(
+    prebuilt_case
     export STUB_CANDIDATE_COMMIT="${CARINA_AFTER_19:0:12}" STUB_PREVIOUS_VERSION=0.19.0
     prepare >/dev/null
     assert_equal "post-release main reporting 0.19.0 includes v0.19.0" v0.19.0 "$CARINA_PREVIOUS_CARINA_TAG"
