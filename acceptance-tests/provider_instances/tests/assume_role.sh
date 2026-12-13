@@ -11,6 +11,10 @@ source "$(dirname "$0")/../../shared/_helpers.sh"
 echo "Test: provider_instances assume_role"
 echo ""
 
+# SQS name reuse <60s: AWS.SimpleQueueService.QueueDeletedRecently (ap-northeast-1, 2026-12-13).
+SUFFIX="$(uuidgen | tr -d - | tr 'A-Z' 'a-z' | head -c 8)"
+export SUFFIX
+
 SETUP_DIR=""
 MAIN_DIR=""
 DENIED_DIR=""
@@ -64,8 +68,13 @@ cleanup_assume_role() {
 }
 trap cleanup_assume_role EXIT
 
+CONFIG_DIR=$(mktemp -d)
+# shellcheck disable=SC2016
+envsubst '${SUFFIX}' < "$SCRIPT_DIR/assume_role_setup.crn" > "$CONFIG_DIR/main.crn"
 register_acceptance_work_dir \
-    "provider_instances/assume_role_setup" "$SCRIPT_DIR/assume_role_setup.crn" SETUP_DIR
+    "provider_instances/assume_role_setup" "$CONFIG_DIR/main.crn" SETUP_DIR
+rm -rf "$CONFIG_DIR"
+CONFIG_DIR=""
 ACTIVE_WORK_DIR="$SETUP_DIR"
 cd "$SETUP_DIR"
 
@@ -115,7 +124,7 @@ run_assume_role_cases() {
 
     CONFIG_DIR=$(mktemp -d)
     # shellcheck disable=SC2016
-    ROLE_ARN="$ROLE_ARN" envsubst '${ROLE_ARN}' \
+    ROLE_ARN="$ROLE_ARN" envsubst '${ROLE_ARN} ${SUFFIX}' \
         < "$SCRIPT_DIR/assume_role_main.crn" > "$CONFIG_DIR/main.crn"
     register_acceptance_work_dir \
         "provider_instances/assume_role_main" "$CONFIG_DIR/main.crn" MAIN_DIR
@@ -141,12 +150,12 @@ run_assume_role_cases() {
     run_plan_verify_step "main: plan-verify (no changes)" "$MAIN_DIR"
 
     assert_state_value "assert: allowed queue is in state" \
-        '.resources[] | select(.current.attributes.queue_name == "carina-acc-test-instances-assumed-allowed") | .current.attributes.queue_name' \
-        "carina-acc-test-instances-assumed-allowed" "$MAIN_DIR"
+        ".resources[] | select(.current.attributes.queue_name == \"carina-acc-test-instances-assumed-allowed-${SUFFIX}\") | .current.attributes.queue_name" \
+        "carina-acc-test-instances-assumed-allowed-${SUFFIX}" "$MAIN_DIR"
 
     printf "  %-50s" "assert: allowed queue exists in AWS"
     if queue_output=$(aws sqs get-queue-url \
-        --queue-name carina-acc-test-instances-assumed-allowed \
+        --queue-name "carina-acc-test-instances-assumed-allowed-${SUFFIX}" \
         --region ap-northeast-1 --query QueueUrl --output text 2>&1); then
         echo "OK"
         TEST_PASSED=$((TEST_PASSED + 1))
@@ -158,7 +167,7 @@ run_assume_role_cases() {
 
     CONFIG_DIR=$(mktemp -d)
     # shellcheck disable=SC2016
-    ROLE_ARN="$ROLE_ARN" envsubst '${ROLE_ARN}' \
+    ROLE_ARN="$ROLE_ARN" envsubst '${ROLE_ARN} ${SUFFIX}' \
         < "$SCRIPT_DIR/assume_role_denied.crn" > "$CONFIG_DIR/main.crn"
     register_acceptance_work_dir \
         "provider_instances/assume_role_denied" "$CONFIG_DIR/main.crn" DENIED_DIR
@@ -187,7 +196,7 @@ run_assume_role_cases() {
 
     printf "  %-50s" "assert: denied queue was not created"
     if queue_output=$(aws sqs get-queue-url \
-        --queue-name carina-acc-test-instances-assumed-denied \
+        --queue-name "carina-acc-test-instances-assumed-denied-${SUFFIX}" \
         --region ap-northeast-1 --query QueueUrl --output text 2>&1); then
         echo "FAIL (denied queue exists)"
         printf '  %s\n' "$queue_output"

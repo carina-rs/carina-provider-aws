@@ -3,6 +3,7 @@
 # The queue routed to the named instance `use1` must be created in
 # us-east-1, and the default-instance queue reads its ARN across instances.
 # Step 2 updates the us-east-1 queue in place through the named instance.
+# The test renders queue names with a per-run ${SUFFIX}.
 
 provider aws {
   region = aws.Region.ap_northeast_1
@@ -13,7 +14,7 @@ let use1 = provider aws {
 }
 
 let remote = aws.sqs.Queue {
-  queue_name         = 'carina-acc-test-instances-use1'
+  queue_name         = 'carina-acc-test-instances-use1-${SUFFIX}'
   visibility_timeout = 60
 
   tags = {
@@ -26,7 +27,7 @@ let remote = aws.sqs.Queue {
 }
 
 aws.sqs.Queue {
-  queue_name = 'carina-acc-test-instances-default'
+  queue_name = 'carina-acc-test-instances-default-${SUFFIX}'
 
   tags = {
     Environment    = 'acceptance-test'
