@@ -7,6 +7,23 @@ credentials in the host and refreshes credentials during a run. It never starts
 an interactive login; when the SSO session has expired, run
 `aws sso login --profile <profile>` before retrying.
 
+## Remote provider initialization
+
+`remote_init/run.sh [case-name-substring]` downloads the released
+`carina-provider-aws` v0.13.0 from GitHub releases and the public `carina-rs/aws`
+registry source. It checks lock contents, `--locked`, cache reuse, and checksum
+and signature pins. It needs network access to `github.com`, `api.github.com`,
+`objects.githubusercontent.com` and other release asset hosts, and
+`registry.carina-rs.dev`. It uses no AWS profile, credentials, or AWS calls.
+Network-denied cache checks require macOS `sandbox-exec` and otherwise report
+SKIP. The suite is picked up by the full acceptance run and is not part of CI's
+offline shell-tests.
+
+This suite does not guarantee that the candidate carina can load the pinned
+provider: `carina init` does not check the provider protocol. The other
+acceptance suites cover loading with locally built providers. Update the pin
+only if the release asset disappears or carina starts refusing to install it.
+
 ## Persistent run registry and cleanup
 
 Stateful acceptance tests register each fixture under
