@@ -1,0 +1,30 @@
+# Named aws provider instance with assume_role, outside the role's policy
+#
+# The queue name is outside the role's allowed prefix, so the create must be
+# denied. This shows the named instance really uses the assumed role and not
+# the base credentials, which could create any queue.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let assumed = provider aws {
+  region = aws.Region.ap_northeast_1
+
+  assume_role = {
+    role_arn     = '${ROLE_ARN}'
+    session_name = 'carina-acc-test-instances'
+  }
+}
+
+aws.sqs.Queue {
+  queue_name = 'carina-acc-test-instances-assumed-denied'
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+
+  directives {
+    provider = assumed
+  }
+}
