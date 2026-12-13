@@ -490,6 +490,33 @@ assert_acm_certificate_deleted() {
     return 1
 }
 
+assert_iam_role_deleted() {
+    local description="$1"
+    local old_name="$2"
+
+    printf "  %-55s " "$description"
+
+    local output
+    if output=$(with_account_creds aws iam get-role --role-name "$old_name" 2>&1); then
+        echo "FAIL"
+        echo "  ERROR: old role still exists: $old_name"
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        return 1
+    fi
+
+    if grep -Fq "NoSuchEntity" <<< "$output"; then
+        echo "OK"
+        TOTAL_PASSED=$((TOTAL_PASSED + 1))
+        return 0
+    fi
+
+    echo "FAIL"
+    echo "  ERROR: expected NoSuchEntity for $old_name, got:"
+    echo "  $output"
+    TOTAL_FAILED=$((TOTAL_FAILED + 1))
+    return 1
+}
+
 assert_acm_validation_record_present() {
     local work_dir="$1"
     local description="$2"
@@ -705,7 +732,8 @@ run_test() {
 
     local old_acm_certificate_arn=""
     local old_acm_validation_record_name="" old_acm_validation_record_value=""
-    if [ "$test_name" = "acm_certificate" ] || [ "$test_name" = "acm_wait_cascade" ]; then
+    if [ "$test_name" = "acm_certificate" ] || [ "$test_name" = "acm_wait_cascade" ] || \
+        [[ "$test_name" == prefix_cascade_* ]]; then
         if ! old_acm_certificate_arn=$(get_acm_certificate_arn "$work_dir"); then
             echo "  assert: read certificate ARN after step 1             FAIL"
             echo "  ERROR: expected exactly 1 acm.Certificate with an ARN in state"
@@ -750,14 +778,15 @@ run_test() {
             prefix_cascade_unchanged_read) step1_consumer_prefix="carina-acc-test-pfx-u.carina-rs-test.com" ;;
         esac
 
-        printf "  %-55s " "assert: step-1 name starts with the prefix"
-        if [[ "$old_consumer_name" == "$step1_consumer_prefix"* ]]; then
+        printf "  %-55s " "assert: step-1 name has the prefix and a suffix"
+        if [[ "$old_consumer_name" == "$step1_consumer_prefix"* &&
+            "${#old_consumer_name}" -gt "${#step1_consumer_prefix}" ]]; then
             echo "OK"
             TOTAL_PASSED=$((TOTAL_PASSED + 1))
         else
             echo "FAIL"
-            echo "  ERROR: consumer name does not start with the step-1 prefix:"
-            echo "    expected: name starting with '$step1_consumer_prefix'"
+            echo "  ERROR: consumer name does not have the step-1 prefix and a suffix:"
+            echo "    expected: name starting with '$step1_consumer_prefix' and a suffix"
             echo "    actual:   $old_consumer_name"
             TOTAL_FAILED=$((TOTAL_FAILED + 1))
             destroy_work_dir "$work_dir"
@@ -895,7 +924,7 @@ run_test() {
                 ;;
         esac
         if [ -n "$expected_consumer_prefix" ]; then
-            expected_consumer_name="name starting with '$expected_consumer_prefix', different from '$old_consumer_name'"
+            expected_consumer_name="name starting with '$expected_consumer_prefix' and a suffix, different from '$old_consumer_name'"
         fi
 
         printf "  %-55s " "$name_assertion"
@@ -903,7 +932,8 @@ run_test() {
             ".resources[] | select(.resource_type == \"$consumer_type\") | .current.attributes.$consumer_name_attr") && \
             [[ ( -z "$expected_consumer_prefix" && "$new_consumer_name" == "$old_consumer_name" ) ||
                 ( -n "$expected_consumer_prefix" && "$new_consumer_name" != "$old_consumer_name" &&
-                    "$new_consumer_name" == "$expected_consumer_prefix"* ) ]]; then
+                    "$new_consumer_name" == "$expected_consumer_prefix"* &&
+                    "${#new_consumer_name}" -gt "${#expected_consumer_prefix}" ) ]]; then
             echo "OK"
             TOTAL_PASSED=$((TOTAL_PASSED + 1))
         else
@@ -918,6 +948,13 @@ run_test() {
         fi
     fi
 
+    if [ "$test_name" = "prefix_cascade_cbd" ] && ! assert_iam_role_deleted \
+        "assert: old role deleted" "$old_consumer_name"; then
+        destroy_work_dir "$work_dir"
+        ACTIVE_WORK_DIR=""
+        return 1
+    fi
+
     # Assert exactly one Security Group remains with a fresh name from the prefix.
     if [ "$test_name" = "ec2_security_group" ] && ! assert_ec2_security_group_state \
         "$work_dir" \
@@ -930,7 +967,8 @@ run_test() {
         return 1
     fi
 
-    if [ "$test_name" = "acm_certificate" ] || [ "$test_name" = "acm_wait_cascade" ]; then
+    if [ "$test_name" = "acm_certificate" ] || [ "$test_name" = "acm_wait_cascade" ] || \
+        [[ "$test_name" == prefix_cascade_* ]]; then
         if ! assert_acm_certificate_replaced \
             "$work_dir" "assert: one certificate with a new ARN" "$old_acm_certificate_arn" || \
             ! assert_acm_certificate_deleted \
