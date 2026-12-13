@@ -1,8 +1,9 @@
 # Role assumed by the assume_role case
 #
 # The trust policy admits principals of the same account only, and the inline
-# policy allows only the SQS actions the case needs on queues named
-# carina-acc-test-instances-assumed-allowed*. The case destroys this role.
+# policy allows only the SQS actions the provider calls to create, read and
+# delete the one queue carina-acc-test-instances-assumed-allowed. The case
+# destroys this role.
 
 provider aws {
   region = aws.Region.ap_northeast_1
@@ -45,15 +46,12 @@ awscc.iam.RolePolicy {
       effect   = awscc.iam.PolicyDocument.Statement.Effect.allow
       action   = [
         'sqs:CreateQueue',
-        'sqs:DeleteQueue',
-        'sqs:GetQueueAttributes',
-        'sqs:GetQueueUrl',
-        'sqs:SetQueueAttributes',
         'sqs:TagQueue',
-        'sqs:UntagQueue',
+        'sqs:GetQueueAttributes',
         'sqs:ListQueueTags',
+        'sqs:DeleteQueue',
       ]
-      resource = "arn:aws:sqs:ap-northeast-1:${caller.account_id}:carina-acc-test-instances-assumed-allowed*"
+      resource = "arn:aws:sqs:ap-northeast-1:${caller.account_id}:carina-acc-test-instances-assumed-allowed"
     }
   }
 }

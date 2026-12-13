@@ -3,7 +3,7 @@
 # Mask account IDs in all diagnostics, including shared helpers and EXIT cleanup.
 if [ "${CARINA_PROVIDER_INSTANCES_MASKED_OUTPUT:-}" != 1 ]; then
     set -o pipefail
-    CARINA_PROVIDER_INSTANCES_MASKED_OUTPUT=1 bash "$0" "$@" 2>&1 | sed -E 's/[0-9]{12}/<P>/g'
+    CARINA_PROVIDER_INSTANCES_MASKED_OUTPUT=1 bash "$0" "$@" 2>&1 | (trap '' INT TERM; exec sed -E 's/[0-9]{12}/<P>/g')
     exit "${PIPESTATUS[0]}"
 fi
 source "$(dirname "$0")/../../shared/_helpers.sh"
