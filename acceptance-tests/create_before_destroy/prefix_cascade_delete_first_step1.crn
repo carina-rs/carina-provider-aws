@@ -1,0 +1,40 @@
+# IAM Role with role_name_prefix in a delete-first cascade (step 1)
+#
+# The role's create-only description reads the certificate ARN. Step 2
+# replaces the certificate (create-only key_algorithm; the certificate is
+# coexisting, so it is replaced create-before-destroy), which cascades a
+# delete-first replacement to the role. A delete-first replacement keeps the
+# existing generated name, and apply must send it (carina-rs/carina#4725).
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let pfx_cert = aws.acm.Certificate {
+  domain_name       = 'carina-acc-test-pfx-del.carina-rs-test.com'
+  validation_method = aws.acm.Certificate.ValidationMethod.dns
+  key_algorithm     = aws.acm.Certificate.KeyAlgorithm.rsa_2048
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+let pfx_role = aws.iam.Role {
+  role_name_prefix = 'carina-acc-test-pfx-del-'
+
+  assume_role_policy_document = {
+    version = aws.iam.PolicyDocument.Version.2012_10_17
+    statement {
+      effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
+      principal = {
+        service = 'ec2.amazonaws.com'
+      }
+
+      action = 'sts:AssumeRole'
+    }
+  }
+
+  description = pfx_cert.certificate_arn
+}

@@ -1,0 +1,43 @@
+# IAM Role with role_name_prefix in a create_before_destroy cascade (step 2)
+#
+# The role's create-only description reads the certificate ARN. Step 2
+# replaces the certificate (create-only key_algorithm), which cascades a
+# replacement to the role; with create_before_destroy the role gets a new
+# name generated from the prefix, and apply must send it (carina-rs/carina#4725).
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let pfx_cert = aws.acm.Certificate {
+  domain_name       = 'carina-acc-test-pfx-cbd.carina-rs-test.com'
+  validation_method = aws.acm.Certificate.ValidationMethod.dns
+  key_algorithm     = aws.acm.Certificate.KeyAlgorithm.ec_prime256v1
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+let pfx_role = aws.iam.Role {
+  role_name_prefix = 'carina-acc-test-pfx-cbd-'
+
+  assume_role_policy_document = {
+    version = aws.iam.PolicyDocument.Version.2012_10_17
+    statement {
+      effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
+      principal = {
+        service = 'ec2.amazonaws.com'
+      }
+
+      action = 'sts:AssumeRole'
+    }
+  }
+
+  description = pfx_cert.certificate_arn
+
+  directives {
+    create_before_destroy = true
+  }
+}

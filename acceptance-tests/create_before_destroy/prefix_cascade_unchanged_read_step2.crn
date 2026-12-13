@@ -1,0 +1,40 @@
+# IAM Role whose prefix reads an unchanged value of a replaced resource (step 2)
+#
+# role_name_prefix reads the certificate's domain_name. Step 2 replaces the
+# certificate (create-only key_algorithm) but domain_name does not change.
+# Pinned as it behaves today (carina-rs/carina#4734): the role gets an in-place
+# Update with no visible attribute change, keeps its name, apply succeeds and
+# the next plan is empty.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let pfx_cert = aws.acm.Certificate {
+  domain_name       = 'carina-acc-test-pfx-u.carina-rs-test.com'
+  validation_method = aws.acm.Certificate.ValidationMethod.dns
+  key_algorithm     = aws.acm.Certificate.KeyAlgorithm.ec_prime256v1
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+let pfx_role = aws.iam.Role {
+  role_name_prefix = pfx_cert.domain_name
+
+  assume_role_policy_document = {
+    version = aws.iam.PolicyDocument.Version.2012_10_17
+    statement {
+      effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
+      principal = {
+        service = 'ec2.amazonaws.com'
+      }
+
+      action = 'sts:AssumeRole'
+    }
+  }
+
+  description = 'Carina prefix reads an unchanged value'
+}

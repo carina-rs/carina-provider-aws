@@ -10,6 +10,10 @@
 #   acm_certificate - Dependents promote a coexisting certificate replacement to CBD
 #   acm_wait_cascade - Certificate replacement cascades to a reader through a wait
 #   iam_role_wait_fixed_name - Replacement is rejected for a fixed-name role read through a wait
+#   prefix_cascade_delete_first - Delete-first cascade keeps the generated IAM Role name
+#   prefix_cascade_cbd - Create-before-destroy cascade generates a new IAM Role name
+#   prefix_cascade_prefix_change - Cascade and prefix change generate a name from the new prefix
+#   prefix_cascade_unchanged_read - Unchanged prefix read keeps the IAM Role name during an in-place Update
 #
 # Filter (optional): substring to match test names (e.g. "ec2_vpc")
 #
@@ -184,6 +188,18 @@ assert_identifiers() {
             return 1
         fi
     fi
+}
+
+prefix_cascade_name_attr() {
+    case "$1" in
+        prefix_cascade_delete_first)
+            echo "iam.Role role_name"
+            ;;
+        prefix_cascade_cbd|prefix_cascade_prefix_change|prefix_cascade_unchanged_read)
+            echo "iam.Role role_name"
+            ;;
+        *) return 1 ;;
+    esac
 }
 
 run_plan_expect_replace() {
@@ -715,6 +731,21 @@ run_test() {
         fi
     fi
 
+    local consumer_name_spec="" consumer_type="" consumer_name_attr=""
+    local old_consumer_name=""
+    if consumer_name_spec=$(prefix_cascade_name_attr "$test_name"); then
+        read -r consumer_type consumer_name_attr <<< "$consumer_name_spec"
+        if ! old_consumer_name=$(carina_state_query "$work_dir" \
+            ".resources[] | select(.resource_type == \"$consumer_type\") | .current.attributes.$consumer_name_attr"); then
+            printf "  %-55s FAIL\n" "assert: read consumer name after step 1"
+            echo "  ERROR: expected exactly 1 $consumer_type with a $consumer_name_attr in state"
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
+    fi
+
     # Swap in step2 config (providers are the same, lock already present)
     if ! swap_crn "$step2" "$work_dir"; then
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
@@ -752,7 +783,16 @@ run_test() {
     fi
 
     # Step 2a: Plan modified config and verify it is a replacement
-    if ! run_plan_expect_replace "$work_dir" "step2: plan replace"; then
+    local expected_plan_lines=""
+    if [ "$test_name" = "prefix_cascade_delete_first" ]; then
+        expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n-/+ aws.iam.Role pfx_role'
+    elif [ "$test_name" = "prefix_cascade_cbd" ] || [ "$test_name" = "prefix_cascade_prefix_change" ]; then
+        expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n+/- aws.iam.Role pfx_role'
+    elif [ "$test_name" = "prefix_cascade_unchanged_read" ]; then
+        expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n~ aws.iam.Role pfx_role'
+    fi
+
+    if ! run_plan_expect_replace "$work_dir" "step2: plan replace" "$expected_plan_lines"; then
         destroy_work_dir "$work_dir"
         ACTIVE_WORK_DIR=""
         return 1
@@ -800,6 +840,62 @@ run_test() {
         destroy_work_dir "$work_dir"
         ACTIVE_WORK_DIR=""
         return 1
+    fi
+
+    if [ -n "$consumer_type" ]; then
+        local consumer_count=""
+        printf "  %-55s " "assert: one consumer in state"
+        if consumer_count=$(carina_state_query "$work_dir" \
+            "[.resources[] | select(.resource_type == \"$consumer_type\")] | length") && \
+            [ "$consumer_count" = "1" ]; then
+            echo "OK"
+            TOTAL_PASSED=$((TOTAL_PASSED + 1))
+        else
+            echo "FAIL"
+            echo "  ERROR: expected exactly one $consumer_type in state:"
+            echo "    expected: 1"
+            echo "    actual:   $consumer_count"
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
+
+        local new_consumer_name="" expected_consumer_prefix=""
+        local name_assertion="assert: consumer keeps its generated name"
+        local expected_consumer_name="$old_consumer_name"
+        case "$test_name" in
+            prefix_cascade_cbd)
+                name_assertion="assert: consumer gets a new name from the prefix"
+                expected_consumer_prefix="carina-acc-test-pfx-cbd-"
+                ;;
+            prefix_cascade_prefix_change)
+                name_assertion="assert: consumer gets a new name from the new prefix"
+                expected_consumer_prefix="carina-acc-test-pfx-chg2-"
+                ;;
+        esac
+        if [ -n "$expected_consumer_prefix" ]; then
+            expected_consumer_name="name starting with '$expected_consumer_prefix', different from '$old_consumer_name'"
+        fi
+
+        printf "  %-55s " "$name_assertion"
+        if new_consumer_name=$(carina_state_query "$work_dir" \
+            ".resources[] | select(.resource_type == \"$consumer_type\") | .current.attributes.$consumer_name_attr") && \
+            [[ ( -z "$expected_consumer_prefix" && "$new_consumer_name" == "$old_consumer_name" ) ||
+                ( -n "$expected_consumer_prefix" && "$new_consumer_name" != "$old_consumer_name" &&
+                    "$new_consumer_name" == "$expected_consumer_prefix"* ) ]]; then
+            echo "OK"
+            TOTAL_PASSED=$((TOTAL_PASSED + 1))
+        else
+            echo "FAIL"
+            echo "  ERROR: consumer name does not match the expected name after step 2:"
+            echo "    expected: $expected_consumer_name"
+            echo "    actual:   $new_consumer_name"
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
     fi
 
     # Assert exactly one Security Group remains with a fresh name from the prefix.
@@ -938,6 +1034,30 @@ run_test "iam_role_wait_fixed_name" \
     "$SCRIPT_DIR/iam_role_wait_fixed_name_step2.crn" \
     "Test 5: IAM Role with a fixed name read only through a wait (replacement rejected)" \
     "must be replaced before it is deleted (create before destroy)" || true
+
+# Test 6: IAM Role - A delete-first cascade keeps the generated name.
+run_test "prefix_cascade_delete_first" \
+    "$SCRIPT_DIR/prefix_cascade_delete_first_step1.crn" \
+    "$SCRIPT_DIR/prefix_cascade_delete_first_step2.crn" \
+    "Test 6: IAM Role with role_name_prefix in a delete-first cascade (keeps its name)" || true
+
+# Test 7: IAM Role - A create_before_destroy cascade generates a new name.
+run_test "prefix_cascade_cbd" \
+    "$SCRIPT_DIR/prefix_cascade_cbd_step1.crn" \
+    "$SCRIPT_DIR/prefix_cascade_cbd_step2.crn" \
+    "Test 7: IAM Role with role_name_prefix in a create_before_destroy cascade (new name)" || true
+
+# Test 8: IAM Role - A cascade and prefix change use the new prefix.
+run_test "prefix_cascade_prefix_change" \
+    "$SCRIPT_DIR/prefix_cascade_prefix_change_step1.crn" \
+    "$SCRIPT_DIR/prefix_cascade_prefix_change_step2.crn" \
+    "Test 8: cascade and prefix change in one plan (new name from the new prefix)" || true
+
+# Test 9: IAM Role - An unchanged prefix read keeps the name (carina-rs/carina#4734).
+run_test "prefix_cascade_unchanged_read" \
+    "$SCRIPT_DIR/prefix_cascade_unchanged_read_step1.crn" \
+    "$SCRIPT_DIR/prefix_cascade_unchanged_read_step2.crn" \
+    "Test 9: prefix reads an unchanged value of a replaced resource (in-place Update, pinned carina#4734)" || true
 
 echo "════════════════════════════════════════"
 echo "Total: $TOTAL_PASSED passed, $TOTAL_FAILED failed"

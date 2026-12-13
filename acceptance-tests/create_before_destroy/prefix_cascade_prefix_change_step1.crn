@@ -1,0 +1,43 @@
+# IAM Role whose prefix changes in the same cascade (step 1)
+#
+# Step 2 replaces the certificate (create-only key_algorithm) and changes the
+# role's role_name_prefix in the same change. The cascaded create_before_destroy
+# replacement must get a new name from the new prefix (carina-rs/carina#4725).
+# The role is let-bound so its address is the same in both steps.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let pfx_cert = aws.acm.Certificate {
+  domain_name       = 'carina-acc-test-pfx-chg.carina-rs-test.com'
+  validation_method = aws.acm.Certificate.ValidationMethod.dns
+  key_algorithm     = aws.acm.Certificate.KeyAlgorithm.rsa_2048
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+let pfx_role = aws.iam.Role {
+  role_name_prefix = 'carina-acc-test-pfx-chg-'
+
+  assume_role_policy_document = {
+    version = aws.iam.PolicyDocument.Version.2012_10_17
+    statement {
+      effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
+      principal = {
+        service = 'ec2.amazonaws.com'
+      }
+
+      action = 'sts:AssumeRole'
+    }
+  }
+
+  description = pfx_cert.certificate_arn
+
+  directives {
+    create_before_destroy = true
+  }
+}
