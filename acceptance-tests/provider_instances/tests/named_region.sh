@@ -11,14 +11,21 @@ source "$(dirname "$0")/../../shared/_helpers.sh"
 echo "Test: provider_instances named regions"
 echo ""
 
-USE1_QUEUE_NAME="carina-acc-test-instances-use1"
-DEFAULT_QUEUE_NAME="carina-acc-test-instances-default"
+# SQS name reuse <60s: AWS.SimpleQueueService.QueueDeletedRecently (ap-northeast-1, 2026-12-13).
+SUFFIX="$(uuidgen | tr -d - | tr 'A-Z' 'a-z' | head -c 8)"
+export SUFFIX
+USE1_QUEUE_NAME="carina-acc-test-instances-use1-${SUFFIX}"
+DEFAULT_QUEUE_NAME="carina-acc-test-instances-default-${SUFFIX}"
 USE1_PATH=".resources[] | select(.current.attributes.queue_name == \"$USE1_QUEUE_NAME\")"
 DEFAULT_PATH=".resources[] | select(.current.attributes.queue_name == \"$DEFAULT_QUEUE_NAME\")"
 
+CONFIG_DIR=$(mktemp -d)
+# shellcheck disable=SC2016
+envsubst '${SUFFIX}' < "$SCRIPT_DIR/named_region_step1.crn" > "$CONFIG_DIR/main.crn"
 WORK_DIR=""
 register_acceptance_work_dir \
-    "provider_instances/named_region" "$SCRIPT_DIR/named_region_step1.crn" WORK_DIR
+    "provider_instances/named_region" "$CONFIG_DIR/main.crn" WORK_DIR
+rm -rf "$CONFIG_DIR"
 ACTIVE_WORK_DIR="$WORK_DIR"
 cd "$WORK_DIR"
 
@@ -90,7 +97,8 @@ else
 fi
 
 # Replacing main.crn removes its source override; prepare_work_dir injects it again.
-cp "$SCRIPT_DIR/named_region_step2.crn" "$WORK_DIR/main.crn"
+# shellcheck disable=SC2016
+envsubst '${SUFFIX}' < "$SCRIPT_DIR/named_region_step2.crn" > "$WORK_DIR/main.crn"
 prepare_work_dir "$WORK_DIR"
 run_step "step2: apply" "$CARINA_BIN" apply --auto-approve .
 run_plan_verify_step "step2: plan-verify (no changes)" "$WORK_DIR"
