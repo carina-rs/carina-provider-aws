@@ -253,6 +253,8 @@ mkdir -p "$renamed_clone_source/acceptance-tests/shared"
 cp "$RUN_TESTS" "$renamed_clone_source/acceptance-tests/run-tests.sh"
 cp "$SHARED_DIR/_helpers.sh" \
     "$renamed_clone_source/acceptance-tests/shared/_helpers.sh"
+cp "$SHARED_DIR/_previous_release.sh" \
+    "$renamed_clone_source/acceptance-tests/shared/_previous_release.sh"
 cp "$SHARED_DIR/_provider_env.sh" \
     "$renamed_clone_source/acceptance-tests/shared/_provider_env.sh"
 cp "$SHARED_DIR/_run_registry.sh" \
