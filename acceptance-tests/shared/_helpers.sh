@@ -49,7 +49,7 @@ source "$HELPERS_DIR/_provider_env.sh" || exit 1
 
 # inject_provider_source_dir: Inject local provider metadata into all .crn files in a directory (in-place).
 # The aws block gets source/version; awscc gets source only.
-# Idempotent: skips files that already contain a 'source =' line.
+# Idempotent: skips files that already contain the injected local provider source.
 # Args: directory
 inject_provider_source_dir() {
     local dir="$1"
@@ -61,7 +61,7 @@ inject_provider_source_dir() {
     fi
 
     while IFS= read -r -d '' crn_file; do
-        if grep -q '^[[:space:]]*source[[:space:]]*=' "$crn_file" 2>/dev/null; then
+        if grep -q '^  source = "file://' "$crn_file" 2>/dev/null; then
             continue
         fi
 

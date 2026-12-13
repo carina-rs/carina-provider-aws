@@ -1,0 +1,21 @@
+# upstream_state / exports - upstream directory, step 2
+#
+# Changes the untyped export and adds 'added', which the step-1 state lacks.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let dlq = aws.sqs.Queue {
+  queue_name = 'carina-acc-test-upstream-exports-dlq'
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+exports {
+  dlq_arn: aws.sqs.Queue.Arn = dlq.queue_arn
+  stage = 'green'
+  added = 'present'
+}

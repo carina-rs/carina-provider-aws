@@ -57,17 +57,21 @@ read_exported_access() {
         else
             unset _TEST_AWSCC_WASM
         fi
+        # Operator settings are consumed by the sourced provider environment.
         if [ -n "$operator_trust" ]; then
+            # shellcheck disable=SC2034
             CARINA_TRUST_LOCAL_PROVIDER="$operator_trust"
         else
             unset CARINA_TRUST_LOCAL_PROVIDER
         fi
         if [ -n "$operator_acceptance" ]; then
+            # shellcheck disable=SC2034
             CARINA_ACCEPT_EGRESS="$operator_acceptance"
         else
             unset CARINA_ACCEPT_EGRESS
         fi
 
+        # shellcheck source=../shared/_helpers.sh
         source "$HELPERS_SH"
 
         if [ -n "$config_file" ]; then
@@ -132,6 +136,38 @@ assert_equal "single provider" "$expected" "$actual"
 actual="$(read_exported_access "$WORK_DIR" "$AWS_WASM" "$AWSCC_WASM" "" "" "$MIXED_CRN")"
 expected="$AWS_WASM=aws:$AWSCC_WASM=aws"$'\n'"file://$AWS_WASM,file://$AWSCC_WASM"
 assert_equal "two providers" "$expected" "$actual"
+
+INJECTION_DIR="$WORK_DIR/upstream-source"
+mkdir -p "$INJECTION_DIR"
+cat > "$INJECTION_DIR/main.crn" <<'CRN'
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let up = upstream_state {
+  source = '../x'
+}
+CRN
+
+(
+    CARINA_BIN=true
+    _TEST_AWS_WASM="$AWS_WASM"
+    unset _TEST_AWSCC_WASM CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_EGRESS
+    # shellcheck source=../shared/_helpers.sh
+    source "$HELPERS_SH"
+
+    for attempt in 1 2; do
+        prepare_work_dir "$INJECTION_DIR"
+        aws_block=$(sed -n '/^provider aws {/,/^}/p' "$INJECTION_DIR/main.crn")
+        assert_equal "upstream source: one injected source after prepare $attempt" "1" \
+            "$(grep -c '^  source = "file://' "$INJECTION_DIR/main.crn" || true)"
+        assert_equal "upstream source: injection is in aws block after prepare $attempt" "1" \
+            "$(grep -c '^  source = "file://' <<< "$aws_block" || true)"
+        assert_equal "upstream source is preserved after prepare $attempt" "1" \
+            "$(grep -Fc "  source = '../x'" "$INJECTION_DIR/main.crn" || true)"
+    done
+)
+echo "PASS: provider injection with upstream source remains idempotent"
 
 actual="$(read_exported_access "$WORK_DIR" "relative/aws.wasm" "" "" "")"
 expected="$RELATIVE_AWS_WASM=aws"$'\n'"file://$RELATIVE_AWS_WASM"

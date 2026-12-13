@@ -1,0 +1,22 @@
+# upstream_state / exports - upstream directory, step 1
+#
+# Publishes a typed export (the dead-letter queue ARN) and an untyped export.
+# Step 2 changes the untyped export and adds a new one; the downstream
+# directory reads the step-1 state before step 2 is applied.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let dlq = aws.sqs.Queue {
+  queue_name = 'carina-acc-test-upstream-exports-dlq'
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+exports {
+  dlq_arn: aws.sqs.Queue.Arn = dlq.queue_arn
+  stage = 'blue'
+}

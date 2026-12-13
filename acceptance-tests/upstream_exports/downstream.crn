@@ -1,0 +1,29 @@
+# upstream_state / exports - downstream directory
+#
+# Reads the upstream exports: the typed queue ARN feeds a typed attribute
+# (redrive_policy.dead_letter_target_arn), the untyped export feeds a tag, and
+# `??` selects a default while the upstream state lacks 'added'.
+# UPSTREAM_SOURCE is rendered by the test to the upstream work directory.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let up = upstream_state {
+  source = '${UPSTREAM_SOURCE}'
+}
+
+aws.sqs.Queue {
+  queue_name = 'carina-acc-test-upstream-exports-consumer'
+
+  redrive_policy = {
+    dead_letter_target_arn = up.dlq_arn
+    max_receive_count      = 5
+  }
+
+  tags = {
+    Environment = 'acceptance-test'
+    Stage       = up.stage
+    Added       = up.added ?? 'fallback'
+  }
+}
