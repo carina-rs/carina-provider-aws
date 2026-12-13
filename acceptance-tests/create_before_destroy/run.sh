@@ -36,6 +36,9 @@ source "$SCRIPT_DIR/../shared/_helpers.sh"
 
 TOTAL_PASSED=0
 TOTAL_FAILED=0
+LAST_PLAN_OUTPUT=""
+FIRST_DESTROY_OUTPUT=""
+FIRST_DESTROY_STATUS=0
 
 # Run with the selected profile, letting the host resolve and refresh credentials.
 with_account_creds() {
@@ -193,6 +196,7 @@ run_plan_expect_replace() {
     local output
     local rc=0
     output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" plan --detailed-exitcode . 2>&1) || rc=$? # plan-verify-check: allow expects a replacement diff
+    LAST_PLAN_OUTPUT="$output"
 
     if [ $rc -ne 2 ]; then
         echo "FAIL"
@@ -227,6 +231,37 @@ run_plan_expect_replace() {
     echo "OK"
     TOTAL_PASSED=$((TOTAL_PASSED + 1))
     return 0
+}
+
+assert_plan_nested_under() {
+    local output="$1"
+    local parent_fragment="$2"
+    local child_fragment="$3"
+
+    printf "  %-55s " "assert: reader update nested under the wait"
+
+    # Compare byte columns, including tree characters in each prefix.
+    if LC_ALL=C awk -v parent="$parent_fragment" -v child="$child_fragment" '
+        index($0, parent) {
+            parent_column = index($0, parent)
+            next
+        }
+        parent_column && index($0, child) > parent_column {
+            found = 1
+            exit
+        }
+        END { exit !found }
+    ' <<< "$output"; then
+        echo "OK"
+        TOTAL_PASSED=$((TOTAL_PASSED + 1))
+        return 0
+    fi
+
+    echo "FAIL"
+    echo "  ERROR: expected '$child_fragment' after and nested under '$parent_fragment' in step-2 plan output:"
+    echo "  $output"
+    TOTAL_FAILED=$((TOTAL_FAILED + 1))
+    return 1
 }
 
 assert_ec2_security_group_state() {
@@ -319,6 +354,47 @@ run_acm_certificate_replace() {
     if [ -z "$record_create_line" ] || [ "$record_create_line" -ge "$cert_delete_line" ]; then
         echo "FAIL"
         echo "  ERROR: expected validation record Create before certificate Delete in step-2 apply output:"
+        echo "  $output"
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        return 1
+    fi
+
+    echo "OK"
+    TOTAL_PASSED=$((TOTAL_PASSED + 1))
+    return 0
+}
+
+run_acm_wait_cascade_replace() {
+    local work_dir="$1"
+    local description="$2"
+
+    printf "  %-55s " "$description"
+
+    local output
+    if output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" apply --auto-approve . 2>&1); then
+        echo "OK"
+        TOTAL_PASSED=$((TOTAL_PASSED + 1))
+    else
+        echo "FAIL"
+        echo "  ERROR: $output"
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        return 1
+    fi
+
+    local cert_create_line wait_line reader_update_line cert_delete_line
+    cert_create_line=$(grep -nFm1 "✓ Create aws.acm.Certificate cert" <<< "$output" | cut -d: -f1)
+    wait_line=$(grep -nFm1 "✓ Wait cert_ready" <<< "$output" | cut -d: -f1)
+    reader_update_line=$(grep -nFm1 "✓ Update aws.logs.LogGroup" <<< "$output" | cut -d: -f1)
+    cert_delete_line=$(grep -nFm1 "✓ Delete aws.acm.Certificate cert" <<< "$output" | cut -d: -f1)
+
+    printf "  %-55s " "assert: apply order create, wait, update reader, delete"
+    if [ -z "$cert_create_line" ] || [ -z "$wait_line" ] || \
+        [ -z "$reader_update_line" ] || [ -z "$cert_delete_line" ] || \
+        [ "$cert_create_line" -ge "$wait_line" ] || \
+        [ "$wait_line" -ge "$reader_update_line" ] || \
+        [ "$reader_update_line" -ge "$cert_delete_line" ]; then
+        echo "FAIL"
+        echo "  ERROR: expected certificate Create, cert_ready Wait, reader Update, certificate Delete in step-2 apply output:"
         echo "  $output"
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
         return 1
@@ -476,14 +552,24 @@ run_plan_verify() {
 # (Named distinctly from `cleanup` so the EXIT trap in _helpers.sh keeps using
 # its own cleanup() — overriding it would call this with no args at exit and
 # emit "No .crn files found in .".)
+# Pass true as the second argument to capture the first attempt's output/status.
 destroy_work_dir() {
     local work_dir="$1"
+    local capture_first_output="${2:-false}"
     local any_success=false
 
     # Disable set -e to ensure all destroy attempts run
     set +e
     echo "  Cleanup: destroying resources..."
-    if (cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
+    if [ "$capture_first_output" = true ]; then
+        FIRST_DESTROY_STATUS=0
+        if FIRST_DESTROY_OUTPUT=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
+            any_success=true
+        else
+            FIRST_DESTROY_STATUS=$?
+        fi
+        echo "$FIRST_DESTROY_OUTPUT"
+    elif (cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
         any_success=true
     fi
     # Retry: resources may have dependencies that prevent deletion on first pass
@@ -666,11 +752,14 @@ run_test() {
     fi
 
     # Step 2a: Plan modified config and verify it is a replacement
-    local expected_plan_lines=""
-    if [ "$test_name" = "acm_wait_cascade" ]; then
-        expected_plan_lines=$'cert_ready\n~ aws.logs.LogGroup'
+    if ! run_plan_expect_replace "$work_dir" "step2: plan replace"; then
+        destroy_work_dir "$work_dir"
+        ACTIVE_WORK_DIR=""
+        return 1
     fi
-    if ! run_plan_expect_replace "$work_dir" "step2: plan replace" "$expected_plan_lines"; then
+
+    if [ "$test_name" = "acm_wait_cascade" ] && ! assert_plan_nested_under \
+        "$LAST_PLAN_OUTPUT" "> cert_ready (until" "~ aws.logs.LogGroup"; then
         destroy_work_dir "$work_dir"
         ACTIVE_WORK_DIR=""
         return 1
@@ -679,6 +768,12 @@ run_test() {
     # Step 2: Apply modified config (triggers create_before_destroy replacement)
     if [ "$test_name" = "acm_certificate" ]; then
         if ! run_acm_certificate_replace "$work_dir" "step2: apply replace (create_before_destroy)"; then
+            destroy_work_dir "$work_dir"
+            ACTIVE_WORK_DIR=""
+            return 1
+        fi
+    elif [ "$test_name" = "acm_wait_cascade" ]; then
+        if ! run_acm_wait_cascade_replace "$work_dir" "step2: apply replace (create_before_destroy)"; then
             destroy_work_dir "$work_dir"
             ACTIVE_WORK_DIR=""
             return 1
@@ -770,7 +865,11 @@ run_test() {
     fi
 
     # Step 4: Destroy
-    if ! destroy_work_dir "$work_dir"; then
+    local capture_destroy_output=false
+    if [ "$test_name" = "acm_wait_cascade" ]; then
+        capture_destroy_output=true
+    fi
+    if ! destroy_work_dir "$work_dir" "$capture_destroy_output"; then
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
         ACTIVE_WORK_DIR=""
         echo ""
@@ -778,6 +877,27 @@ run_test() {
     fi
 
     ACTIVE_WORK_DIR=""
+
+    if [ "$test_name" = "acm_wait_cascade" ]; then
+        local reader_delete_line cert_delete_line
+        reader_delete_line=$(grep -nFm1 "✓ Delete aws.logs.LogGroup" <<< "$FIRST_DESTROY_OUTPUT" | cut -d: -f1)
+        cert_delete_line=$(grep -nFm1 "✓ Delete aws.acm.Certificate cert" <<< "$FIRST_DESTROY_OUTPUT" | cut -d: -f1)
+
+        printf "  %-55s " "assert: destroy deletes the reader before the certificate"
+        if [ "$FIRST_DESTROY_STATUS" -ne 0 ] || \
+            [ -z "$reader_delete_line" ] || [ -z "$cert_delete_line" ] || \
+            [ "$reader_delete_line" -ge "$cert_delete_line" ]; then
+            echo "FAIL"
+            echo "  ERROR: expected first destroy to succeed and delete the reader before the certificate (exit code $FIRST_DESTROY_STATUS):"
+            echo "  $FIRST_DESTROY_OUTPUT"
+            TOTAL_FAILED=$((TOTAL_FAILED + 1))
+            return 1
+        fi
+
+        echo "OK"
+        TOTAL_PASSED=$((TOTAL_PASSED + 1))
+    fi
+
     echo ""
 }
 
