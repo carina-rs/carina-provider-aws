@@ -301,7 +301,9 @@ async fn execute(
         .map(|resource| {
             (
                 ResolvedResourceId::new(resource.id.clone()),
-                executor::UnresolvedResource::from_pre_resolve(resource.clone()),
+                executor::UnresolvedResource::from_resolved_for_test(
+                    resource.clone().into_value_snapshot(),
+                ),
             )
         })
         .collect();
