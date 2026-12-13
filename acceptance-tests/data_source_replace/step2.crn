@@ -1,0 +1,47 @@
+# Data source keyed by a resource that the same plan replaces (carina#4656)
+#
+# `source` gets a provider-generated name from role_name_prefix. Step 2
+# changes its create-only description, so the plan replaces it and the new
+# role gets a new name. The iam.Roles read is keyed by that name, so it must
+# be read after the replacement, and the consumer's tag must follow the new name.
+
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+let source = aws.iam.Role {
+  role_name_prefix = 'carina-acc-test-dsrep-'
+  path             = '/carina-acc-dsrep/'
+  description      = 'step2'
+
+  assume_role_policy_document = {
+    version = aws.iam.PolicyDocument.Version.2012_10_17
+    statement {
+      effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
+      principal = {
+        service = 'lambda.amazonaws.com'
+      }
+
+      action = 'sts:AssumeRole'
+    }
+  }
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+}
+
+let found = read aws.iam.Roles {
+  path_prefix = '/carina-acc-dsrep/'
+  name_regex  = "^${source.role_name}$"
+}
+
+aws.logs.LogGroup {
+  log_group_name = '/carina/acceptance-test/dsrep-consumer'
+
+  tags = {
+    Environment = 'acceptance-test'
+    FoundRole   = found.names[0]
+  }
+}
