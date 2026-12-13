@@ -10,7 +10,9 @@
 # Update the pin only when the release asset is gone, or when carina starts
 # refusing to install it.
 # Usage: CARINA_BIN=/path/to/carina ./run.sh [case-name-substring]
-# Filtered cases also run any prerequisite init or network-denied control case.
+# Filtered cases also run prerequisite init or network-denied control cases,
+# except the R1 registry/GitHub sha256 comparison skips with a reason if G1 is
+# filtered out.
 # Case functions and their helpers are reached through run_step's dynamic call.
 # shellcheck disable=SC2329
 set -u
@@ -310,10 +312,19 @@ case_g3a() {
 
 case_g3b() {
     need_sandbox || return 2
-    local home="$root/control-home" project="$root/control-project"
+    local home="$root/control-home" project="$root/control-project" status=0
     make_fixture "$home" "$project" "$GITHUB_SOURCE" || { fail "cannot prepare sandbox control"; return 1; }
-    if carina_run "$home" "$project" "$STEP_OUTPUT" --offline -- init; then
+    carina_run "$home" "$project" "$STEP_OUTPUT" --offline -- init || status=$?
+    if grep -Fq 'sandbox_apply:' "$STEP_OUTPUT"; then
+        fail "sandbox-exec could not apply its profile (already inside a sandbox?); the network-denied cache proof cannot run"
+        return 1
+    fi
+    if [ "$status" -eq 0 ]; then
         fail "sandbox did not block the network; the cache proof is void"
+        return 1
+    fi
+    if ! grep -Fq 'request to api.github.com failed' "$STEP_OUTPUT"; then
+        fail "control failed for a reason other than a blocked network; the cache proof is void"
         return 1
     fi
     SANDBOX_CONTROL_PASSED=true
@@ -439,6 +450,10 @@ run_selected "$R3" case_r3
 
 printf '\nTests run: %s, %s passed, %s failed, %s skipped\n' \
     "$TESTS_RUN" "$TEST_PASSED" "$TEST_FAILED" "$TEST_SKIPPED"
+if [ "$TESTS_RUN" -eq 0 ]; then
+    printf "ERROR: no test cases matched filter '%s'\n" "$FILTER" >&2
+    exit 1
+fi
 if [ "$TEST_FAILED" -gt 0 ]; then
     pin_notice
     exit 1

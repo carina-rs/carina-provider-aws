@@ -15,6 +15,9 @@ registry source. It checks lock contents, `--locked`, cache reuse, and checksum
 and signature pins. It needs network access to `github.com`, `api.github.com`,
 `objects.githubusercontent.com` and other release asset hosts, and
 `registry.carina-rs.dev`. It uses no AWS profile, credentials, or AWS calls.
+Carina runs with an empty environment (`env -i`), so `GITHUB_TOKEN` and proxy
+variables are not passed; its few unauthenticated `api.github.com` calls can
+fail under GitHub's unauthenticated rate limit or behind a required proxy.
 Network-denied cache checks require macOS `sandbox-exec` and otherwise report
 SKIP. The suite is picked up by the full acceptance run and is not part of CI's
 offline shell-tests.
