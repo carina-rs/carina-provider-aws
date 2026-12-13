@@ -18,6 +18,7 @@ PROJECT_ROOT="$(cd "$HELPERS_DIR/../.." && pwd)"
 # top-level runner can use them without inheriting this file's EXIT trap.
 source "$HELPERS_DIR/_run_registry.sh"
 source "$HELPERS_DIR/_plan_verify.sh"
+source "$HELPERS_DIR/_previous_release.sh"
 
 # See run-tests.sh for the rationale: `$PROJECT_ROOT/..` breaks when
 # the script is invoked from a `git worktree` worktree
@@ -176,6 +177,14 @@ cleanup() {
        compgen -G "$ACTIVE_WORK_DIR/*.crn" > /dev/null; then
         echo "  Cleanup: destroying resources..."
         cd "$ACTIVE_WORK_DIR"
+        if carina_previous_release_enabled; then
+            carina_use_provider_build "$ACTIVE_WORK_DIR" "$_TEST_AWS_WASM" "$PROVIDER_VERSION" || true
+            if declare -F with_account_creds >/dev/null; then
+                with_account_creds "$CARINA_BIN" init . >/dev/null 2>&1 || true
+            else
+                "$CARINA_BIN" init . >/dev/null 2>&1 || true
+            fi
+        fi
         if declare -F with_account_creds >/dev/null; then
             with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>/dev/null || true
             with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>/dev/null || true

@@ -1,0 +1,274 @@
+#!/bin/bash
+# Previous-release acceptance helpers. carina-provider-awscc keeps a copy of
+# this file; the copies must stay in sync. Keep repository paths, crate names,
+# and helper output variable names parameterized. Sourcing has no side effects.
+
+carina_previous_release_enabled() {
+    [ "${CARINA_PREVIOUS_RELEASE:-}" = 1 ]
+}
+
+# Args: repository tag output_variable
+_carina_previous_release_worktree() {
+    local repository="$1" tag="$2" output_variable="$3"
+    local worktree_path="$repository/.worktrees/prev-release-$tag"
+    local expected_commit actual_commit
+
+    expected_commit=$(git -C "$repository" rev-parse --verify "refs/tags/$tag^{commit}") || {
+        echo "ERROR: previous release tag not found in $repository: $tag" >&2
+        return 1
+    }
+    if [ -e "$worktree_path" ] || [ -L "$worktree_path" ]; then
+        actual_commit=$(git -C "$worktree_path" rev-parse HEAD) || return 1
+        if [ "$actual_commit" != "$expected_commit" ]; then
+            echo "ERROR: previous release worktree has the wrong HEAD: $worktree_path (expected $expected_commit, got $actual_commit)" >&2
+            return 1
+        fi
+    else
+        mkdir -p "$repository/.worktrees" || return 1
+        git -C "$repository" worktree add --detach "$worktree_path" "$tag" || {
+            echo "ERROR: cannot create previous release worktree: $worktree_path" >&2
+            return 1
+        }
+    fi
+    printf -v "$output_variable" '%s' "$worktree_path"
+}
+
+# Args: repository tag worktree artifact_relative_path output_variable cargo_args...
+_carina_previous_release_build() {
+    local repository="$1" tag="$2" worktree_path="$3" artifact="$4" output_variable="$5"
+    shift 5
+    local target_root="${CARINA_PREVIOUS_TARGET_ROOT:-/Volumes/CargoTargets}"
+    local target_dir built_file heavy_slot=""
+
+    if [[ "$target_root" != /* ]]; then
+        target_root="$(pwd -P)/$target_root"
+    fi
+    target_dir="$target_root/$(basename "$repository")/prev-release-$tag"
+    built_file="$target_dir/$artifact"
+    if [ ! -f "$built_file" ]; then
+        if command -v heavy-slot >/dev/null 2>&1; then
+            heavy_slot=$(command -v heavy-slot)
+        elif [ -x "${HOME:-}/.local/bin/heavy-slot" ]; then
+            heavy_slot="$HOME/.local/bin/heavy-slot"
+        fi
+        if ! (
+            cd "$worktree_path" || exit 1
+            if [ -n "$heavy_slot" ]; then
+                CARGO_TARGET_DIR="$target_dir" "$heavy_slot" cargo "$@"
+            else
+                CARGO_TARGET_DIR="$target_dir" cargo "$@"
+            fi
+        ); then
+            echo "ERROR: previous release build failed: $repository $tag" >&2
+            return 1
+        fi
+    fi
+    printf -v "$output_variable" '%s' "$built_file"
+}
+
+# Args: file executable|readable output_variable [diagnostic_name]
+_carina_previous_release_file() {
+    local configured_file="$1" access="$2" output_variable="$3"
+    local diagnostic_name="${4:-$output_variable}"
+    local file_dir
+
+    if [ ! -f "$configured_file" ] ||
+       { [ "$access" = executable ] && [ ! -x "$configured_file" ]; } ||
+       { [ "$access" = readable ] && [ ! -r "$configured_file" ]; }; then
+        echo "ERROR: $diagnostic_name must name an existing $access file: $configured_file" >&2
+        return 1
+    fi
+    file_dir=$(cd "$(dirname "$configured_file")" && pwd -P) || return 1
+    printf -v "$output_variable" '%s' "$file_dir/$(basename "$configured_file")"
+}
+
+# Resolve only local tags. Python 3.11+ supplies the standard-library TOML parser.
+# Args: provider_repository provider_crate
+carina_previous_release_prepare() {
+    if [ "$#" -ne 2 ]; then
+        echo "ERROR: carina_previous_release_prepare expects provider_repository and provider_crate" >&2
+        return 2
+    fi
+    local provider_repository carina_repository provider_crate="$2"
+    local candidate_version="" metadata carina_tag provider_tag provider_version
+    local carina_worktree provider_worktree
+    local previous_bin="${CARINA_PREVIOUS_BIN:-}" previous_wasm="${CARINA_PREVIOUS_PROVIDER_WASM:-}"
+    local bin_origin="local build" wasm_origin="local build"
+
+    provider_repository=$(cd "$1" && pwd -P) || return 1
+    carina_repository=$(cd "${CARINA_REPO:-$(resolve_sibling_base)/carina}" && pwd -P) || return 1
+    # Validate both overrides before doing any worktree or build work.
+    if [ -n "$previous_bin" ]; then
+        _carina_previous_release_file "$previous_bin" executable previous_bin CARINA_PREVIOUS_BIN || return 1
+        bin_origin="prebuilt override"
+    fi
+    if [ -n "$previous_wasm" ]; then
+        _carina_previous_release_file "$previous_wasm" readable previous_wasm CARINA_PREVIOUS_PROVIDER_WASM || return 1
+        wasm_origin="prebuilt override"
+    fi
+    if [ -z "${CARINA_PREVIOUS_TAG:-}" ]; then
+        candidate_version=$("$CARINA_BIN" --version) || {
+            echo "ERROR: cannot read candidate carina version from $CARINA_BIN" >&2
+            return 1
+        }
+    fi
+
+    metadata=$(python3 - "$carina_repository" "$provider_repository" "$candidate_version" \
+        "${CARINA_PREVIOUS_TAG:-}" "${CARINA_PREVIOUS_PROVIDER_TAG:-}" <<'PY'
+import re
+import subprocess
+import sys
+try:
+    import tomllib
+except ImportError:
+    sys.exit("ERROR: previous release selection requires Python 3.11+ (tomllib)")
+
+carina_repo, provider_repo, candidate, carina_tag, provider_tag = sys.argv[1:]
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", repo, *args], text=True, stderr=subprocess.PIPE).strip()
+
+def manifest(tag):
+    return tomllib.loads(git(provider_repo, "show", f"refs/tags/{tag}:Cargo.toml"))
+
+def pins_carina(data, commit):
+    pins = []
+    for dependencies in (data.get("workspace", {}).get("dependencies", {}),
+                         data.get("dependencies", {}), data.get("dev-dependencies", {}),
+                         data.get("build-dependencies", {})):
+        for dependency in dependencies.values():
+            if isinstance(dependency, dict) and re.search(r"[/:]carina-rs/carina(?:\.git)?/?$", dependency.get("git", "")):
+                pins.append(dependency.get("rev", ""))
+    return bool(pins) and all(isinstance(pin, str) and re.fullmatch(r"[0-9a-fA-F]+", pin)
+                              and commit.startswith(pin.lower()) for pin in pins)
+
+try:
+    if not carina_tag:
+        match = re.match(r"^carina\s+(\d+)\.(\d+)\.(\d+)(?:[-+][^\s]+)?(?:\s|$)", candidate)
+        if not match:
+            raise ValueError(f"cannot parse candidate carina version: {candidate!r}")
+        candidate_version = tuple(map(int, match.groups()))
+        releases = []
+        for tag in git(carina_repo, "tag", "--list").splitlines():
+            match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
+            if match and tuple(map(int, match.groups())) < candidate_version:
+                releases.append((tuple(map(int, match.groups())), tag))
+        if not releases:
+            raise ValueError(f"no previous stable carina tag below {'.'.join(map(str, candidate_version))} in {carina_repo}")
+        carina_tag = max(releases)[1]
+    try:
+        commit = git(carina_repo, "rev-parse", "--verify", f"refs/tags/{carina_tag}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise ValueError(f"previous carina tag not found: {carina_tag}") from None
+    if provider_tag:
+        # An explicit provider tag is an experimental override of pin resolution.
+        data = manifest(provider_tag)
+    else:
+        for tag in git(provider_repo, "tag", "--list", "--sort=-version:refname").splitlines():
+            data = manifest(tag)
+            if pins_carina(data, commit):
+                provider_tag = tag
+                break
+        else:
+            raise ValueError(f"no provider tag in {provider_repo} pins carina {carina_tag} ({commit})")
+    version = data.get("workspace", {}).get("package", {}).get("version") or data.get("package", {}).get("version")
+    if not isinstance(version, str) or not version:
+        raise ValueError(f"provider tag {provider_tag} has no root Cargo.toml package version")
+    print(carina_tag, provider_tag, version, sep="\n")
+except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    print(f"ERROR: previous release selection failed: {error}", file=sys.stderr)
+    sys.exit(1)
+PY
+    ) || return 1
+    {
+        IFS= read -r carina_tag
+        IFS= read -r provider_tag
+        IFS= read -r provider_version
+    } <<< "$metadata"
+
+    if [ -z "$previous_bin" ]; then
+        _carina_previous_release_worktree "$carina_repository" "$carina_tag" carina_worktree || return 1
+        git -C "$carina_worktree" submodule update --init --recursive || {
+            echo "ERROR: previous carina submodule update failed: $carina_tag" >&2
+            return 1
+        }
+        _carina_previous_release_build "$carina_repository" "$carina_tag" "$carina_worktree" \
+            release/carina previous_bin build --release -p carina-cli || return 1
+    fi
+    if [ -z "$previous_wasm" ]; then
+        _carina_previous_release_worktree "$provider_repository" "$provider_tag" provider_worktree || return 1
+        _carina_previous_release_build "$provider_repository" "$provider_tag" "$provider_worktree" \
+            "wasm32-wasip2/release/$provider_crate.wasm" previous_wasm \
+            build -p "$provider_crate" --target wasm32-wasip2 --release || return 1
+    fi
+    _carina_previous_release_file "$previous_bin" executable CARINA_PREVIOUS_BIN || return 1
+    _carina_previous_release_file "$previous_wasm" readable CARINA_PREVIOUS_PROVIDER_WASM || return 1
+    CARINA_PREVIOUS_PROVIDER_VERSION="$provider_version"
+    CARINA_PREVIOUS_CARINA_TAG="$carina_tag"
+    CARINA_PREVIOUS_PROVIDER_TAG="$provider_tag"
+    export CARINA_PREVIOUS_BIN CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_PROVIDER_VERSION
+    export CARINA_PREVIOUS_CARINA_TAG CARINA_PREVIOUS_PROVIDER_TAG
+    if declare -F export_local_provider_trust >/dev/null; then
+        export_local_provider_trust || return 1
+    fi
+    echo "Previous release: carina $carina_tag ($bin_origin), provider $provider_tag ($wasm_origin)"
+}
+
+# Replace only the adjacent source/version lines inserted at the start of the
+# provider block by _inject_provider_source_filter. Other sources are untouched.
+# Args: work_dir wasm version [provider_name, default aws]
+carina_use_provider_build() {
+    python3 - "$1" "$2" "$3" "${4:-aws}" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+work_dir, wasm, version, provider = sys.argv[1:]
+pattern = re.compile(r'(^provider ' + re.escape(provider) + r' \{\n)'
+                     r'  source = "file://[^"\n]*"\n  version = "[^"\n]*"', re.MULTILINE)
+try:
+    for path in Path(work_dir).rglob("*.crn"):
+        original = path.read_text()
+        updated = pattern.sub(lambda match: match[1] + "  source = " + json.dumps("file://" + wasm)
+                              + "\n  version = " + json.dumps(version), original)
+        if updated != original:
+            path.write_text(updated)
+except (OSError, UnicodeError) as error:
+    print(f"ERROR: cannot switch provider build: {error}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+# Reporting only: the local backend's actual file location was not measured by
+# us. Inspect raw files at maxdepth 1; `state show --json` is a different schema.
+carina_state_format_version() {
+    python3 - "$1" <<'PY' || printf '%s\n' unknown
+import json
+from pathlib import Path
+import sys
+
+def preference(path):
+    return (0 if path.name == "carina.state.json" else 1 if path.suffix == ".state"
+            else 2 if path.suffix == ".json" else 3, path.name)
+
+try:
+    paths = sorted(Path(sys.argv[1]).iterdir(), key=preference)
+except OSError:
+    paths = []
+for path in paths:
+    if not path.is_file():
+        continue
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError, UnicodeError):
+        continue
+    if isinstance(state, dict) and type(state.get("version")) in (int, float) and any(
+        key == "resources" or "lineage" in key for key in state
+    ):
+        print(state["version"])
+        break
+else:
+    print("unknown")
+PY
+}

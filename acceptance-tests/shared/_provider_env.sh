@@ -60,11 +60,11 @@ export_local_provider_trust() {
     local accepted_sources=""
     local grants=""
 
-    for variable_name in _TEST_AWS_WASM _TEST_AWSCC_WASM; do
+    for variable_name in _TEST_AWS_WASM _TEST_AWSCC_WASM CARINA_PREVIOUS_PROVIDER_WASM; do
         resolve_provider_wasm_path "$variable_name" || return 1
     done
 
-    for variable_name in _TEST_AWS_WASM _TEST_AWSCC_WASM; do
+    for variable_name in _TEST_AWS_WASM _TEST_AWSCC_WASM CARINA_PREVIOUS_PROVIDER_WASM; do
         configured_path="${!variable_name:-}"
         if [ -n "$configured_path" ]; then
             grants="${grants:+$grants:}$configured_path=aws"
