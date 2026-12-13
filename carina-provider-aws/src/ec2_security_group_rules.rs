@@ -9,7 +9,7 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::CreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::{
     Ec2SecurityGroupEgressReadModelSupplement, Ec2SecurityGroupIngressReadModelSupplement,
 };
@@ -86,7 +86,7 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
         is_ingress: bool,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -193,7 +193,7 @@ impl AwsProvider {
         sg_id: String,
         permission: carina_aws_types::sdk::ec2::types::IpPermission,
         is_ingress: bool,
-    ) -> ProviderResult<(AppliedIdentifier, ProviderResult<ReadOutcome>)> {
+    ) -> ProviderResult<(AppliedIdentifier, Result<ReadOutcome, AwsReadError>)> {
         let rule_ids: Vec<String> = if is_ingress {
             let result = self
                 .ec2_client

@@ -14,7 +14,7 @@ use crate::helpers::{
     RetryPolicy, build_tag_specification_with_create_token, retry_aws_operation_with_token,
 };
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{empty_map_value, found_managed_read};
+use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2VpcEndpointReadModelSupplement;
 use crate::send_models_generated::{Ec2VpcEndpointCreateInput, Ec2VpcEndpointUpdateInput};
 use aws_types::request_id::RequestId;
@@ -35,7 +35,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -209,7 +209,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2VpcEndpointUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2VpcEndpointUpdateParts {
             policy_document,

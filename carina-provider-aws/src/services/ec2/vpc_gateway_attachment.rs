@@ -7,7 +7,7 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::Ec2VpcGatewayAttachmentReadModel;
 use crate::send_models_generated::{
     Ec2VpcGatewayAttachmentCreateInput, Ec2VpcGatewayAttachmentUpdateInput,
@@ -21,7 +21,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -49,7 +49,7 @@ impl AwsProvider {
         vpc_id: &str,
         igw_id: &str,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
         let filter = Filter::builder()
@@ -93,7 +93,7 @@ impl AwsProvider {
         vpc_id: &str,
         vgw_id: &str,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
         let filter = Filter::builder()
@@ -226,7 +226,7 @@ impl AwsProvider {
         id: ResourceId,
         identifier: &AppliedIdentifier,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2VpcGatewayAttachmentUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2VpcGatewayAttachmentUpdateParts = input.into_parts();
         // VPC Gateway Attachment attributes are all create_only,

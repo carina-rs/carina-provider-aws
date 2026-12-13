@@ -15,7 +15,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, enum_attr_error, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketLoggingReadModel;
 use crate::send_models_generated::{S3BucketLoggingCreateInput, S3BucketLoggingUpdateInput};
 use crate::services::s3::bucket::is_s3_not_configured_error;
@@ -25,7 +25,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let bucket = identifier.as_str();
 
         let result = self
@@ -61,7 +61,9 @@ impl AwsProvider {
                 if is_s3_not_configured_error(&e, "NoSuchBucket") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get bucket logging", e).for_resource(id.clone()))
+                Err(api_error_with_meta("Failed to get bucket logging", e)
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -113,7 +115,7 @@ impl AwsProvider {
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = S3BucketLoggingUpdateInput::decode(to)?;
         let crate::send_models_generated::S3BucketLoggingUpdateParts {
             target_bucket,
@@ -144,7 +146,7 @@ impl AwsProvider {
         target_object_key_format: Option<&Value>,
         target_prefix: Option<String>,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let target_prefix = target_prefix.unwrap_or_default();

@@ -6,6 +6,7 @@ use carina_core::schema::CompiledResourceSchema;
 use crate::AwsProvider;
 use crate::ec2_security_group_rules::SecurityGroupRuleSendInput;
 use crate::provider::TypedCreateCompletion;
+use crate::read_model::AwsReadError;
 use crate::send_models_generated::{
     Ec2SecurityGroupIngressCreateInput, Ec2SecurityGroupIngressUpdateInput,
 };
@@ -16,7 +17,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         self.read_ec2_security_group_rule(id, identifier, true)
             .await
     }
@@ -79,7 +80,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2SecurityGroupIngressUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2SecurityGroupIngressUpdateParts = input.into_parts();
         Ok(self.read_ec2_security_group_ingress(&id, identifier).await)

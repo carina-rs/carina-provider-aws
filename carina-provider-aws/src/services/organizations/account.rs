@@ -14,7 +14,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::CreatePoll;
 use crate::provider::CreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::OrganizationsAccountReadModelSupplement;
 use crate::send_models_generated::{
     OrganizationsAccountCreateInput, OrganizationsAccountUpdateInput,
@@ -50,7 +50,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -106,7 +106,9 @@ impl AwsProvider {
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to describe account", e).for_resource(id.clone()))
+                Err(api_error_with_meta("Failed to describe account", e)
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -234,7 +236,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = OrganizationsAccountUpdateInput::decode(to)?;
         let crate::send_models_generated::OrganizationsAccountUpdateParts { account_name, tags } =
             input.into_parts();

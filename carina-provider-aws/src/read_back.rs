@@ -5,10 +5,8 @@ use std::sync::OnceLock;
 
 pub use carina_aws_types::ReadBackPredicate;
 use carina_aws_types::Transience;
-use carina_core::provider::Provider;
 use carina_core::provider::{
     AppliedIdentifier, AppliedState, Observation, ProviderError, ProviderResult, ReadOutcome,
-    ReadRequest,
 };
 use carina_core::resource::{AbsoluteBindingAddress, NoPlaceholder, Resource, ResourceId, Value};
 use carina_core::schema::CompiledResourceSchema;
@@ -16,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AwsProvider;
 use crate::provider::CreateCompletion;
+use crate::read_model::AwsReadError;
 
 /// One schema-checked declaration; applicability belongs to its predicate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,13 +256,16 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: AppliedIdentifier,
         fallback: HashMap<String, Value>,
-        outcome: ProviderResult<ReadOutcome>,
+        outcome: Result<ReadOutcome, AwsReadError>,
         requirements: ReadBackRequirements,
     ) -> CreateCompletion {
-        let permanent_error = outcome.as_ref().is_err_and(|error| {
-            !matches!(error, ProviderError::NotFound(_))
-                && Transience::of_provider_error(error) == Transience::Permanent
-        });
+        let permanent_error = match &outcome {
+            Err(AwsReadError::Provider(error)) => {
+                !matches!(error, ProviderError::NotFound(_))
+                    && Transience::of_provider_error(error) == Transience::Permanent
+            }
+            Err(AwsReadError::Incomplete(_)) | Ok(_) => false,
+        };
         let (attributes, missing, reason) = match outcome {
             Ok(ReadOutcome::Found { state }) => {
                 let missing = requirements
@@ -291,9 +293,10 @@ impl AwsProvider {
                     Ok(ReadOutcome::NotFound { .. }) => {
                         ProviderError::api_error("post-apply read-back did not find the resource")
                     }
-                    Err(error) => {
-                        ProviderError::api_error_caused_by("post-apply read-back failed", error)
-                    }
+                    Err(error) => ProviderError::api_error_caused_by(
+                        "post-apply read-back failed",
+                        error.into_provider_error(),
+                    ),
                     Ok(ReadOutcome::Found { .. }) => unreachable!(),
                 };
                 let Some(schema) = self.resource_schema(id.resource_type.as_str()) else {
@@ -377,7 +380,7 @@ impl AwsProvider {
                 )
                 .await;
         }
-        let outcome = Provider::read(self, id, &identifier, ReadRequest).await;
+        let outcome = self.read_managed(id, &identifier).await;
         self.classify_read_back(id, identifier, fallback, outcome, requirements)
     }
 }
@@ -466,6 +469,293 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn incomplete_read_back_stays_pending_but_internal_provider_errors_finish_partial() {
+        use carina_core::provider::{AppliedIdentifier, ProviderError};
+        use carina_core::resource::Resource;
+
+        use crate::provider::CreateCompletion;
+        use crate::read_model::{AwsReadError, IncompleteRead};
+
+        let provider = provider().await;
+        let resource: Resource = Resource::with_provider("aws", "ec2.Subnet", "test", None);
+        let identifier = AppliedIdentifier::new("subnet-123").unwrap();
+        let pending = provider.classify_read_back(
+            &resource.id,
+            identifier.clone(),
+            Default::default(),
+            Err(AwsReadError::Incomplete(IncompleteRead {
+                id: resource.id.clone(),
+                attribute: "vpc_id",
+            })),
+            Default::default(),
+        );
+        assert!(
+            matches!(&pending, CreateCompletion::ReadBackPending { .. }),
+            "incomplete reads must stay pending: {pending:?}"
+        );
+        let super::ReadBackCompletion::Partial { reason, .. } =
+            super::finish_final_read_back(pending)
+        else {
+            panic!("the final incomplete read-back must finish partial")
+        };
+        let reason =
+            carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(reason)
+                .to_string();
+        assert!(reason.contains("post-apply read-back failed"), "{reason}");
+        assert!(
+            reason.contains("AWS read omitted required canonical attribute vpc_id"),
+            "{reason}"
+        );
+
+        let completion = provider.classify_read_back(
+            &resource.id,
+            identifier,
+            Default::default(),
+            Err(AwsReadError::Provider(ProviderError::internal(
+                "read failed",
+            ))),
+            Default::default(),
+        );
+        assert!(
+            matches!(completion, CreateCompletion::Partial { .. }),
+            "internal provider errors must finish partial immediately: {completion:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn generated_subnet_incomplete_read_stays_pending_and_plan_time_read_is_internal() {
+        use carina_core::provider::{AppliedIdentifier, ProviderError, ReadRequest};
+        use carina_core::resource::Resource;
+        use winterbaume_core::{MockAws, MockRequest, MockResponse, MockService};
+
+        use crate::provider::CreateCompletion;
+
+        struct PartialSubnet;
+        impl MockService for PartialSubnet {
+            fn service_name(&self) -> &str {
+                "partial-ec2-subnet"
+            }
+
+            fn url_patterns(&self) -> Vec<&str> {
+                vec![r"^https://ec2\."]
+            }
+
+            fn handle(
+                &self,
+                request: MockRequest,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MockResponse> + Send + '_>>
+            {
+                assert!(
+                    std::str::from_utf8(&request.body)
+                        .unwrap()
+                        .contains("Action=DescribeSubnets")
+                );
+                Box::pin(async {
+                    MockResponse::xml(
+                        200,
+                        r#"<DescribeSubnetsResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">
+                            <requestId>test</requestId>
+                            <subnetSet><item><subnetId>subnet-123</subnetId></item></subnetSet>
+                        </DescribeSubnetsResponse>"#,
+                    )
+                })
+            }
+        }
+
+        let mock = MockAws::builder().with_service(PartialSubnet).build();
+        let config = crate::BoundedSdkConfig::for_test(mock.sdk_config("us-east-1").await);
+        let provider =
+            crate::AwsProvider::from_sdk_config("us-east-1".into(), vec![], vec![], &config);
+        let resource: Resource = Resource::with_provider("aws", "ec2.Subnet", "test", None);
+        let identifier = AppliedIdentifier::new("subnet-123").unwrap();
+
+        for kind in [super::ReadBackKind::Create, super::ReadBackKind::Update] {
+            let completion = provider
+                .observe_read_back(
+                    &resource.id,
+                    identifier.clone(),
+                    Default::default(),
+                    Default::default(),
+                    kind,
+                )
+                .await;
+            let CreateCompletion::ReadBackPending { reason, .. } = completion else {
+                panic!("incomplete generated reads must stay pending: {completion:?}")
+            };
+            let reason =
+                carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(
+                    reason,
+                )
+                .to_string();
+            assert!(
+                reason.contains("AWS read omitted required canonical attribute vpc_id"),
+                "{reason}"
+            );
+        }
+
+        let outcome = carina_core::provider::Provider::read(
+            &provider,
+            &resource.id,
+            &identifier,
+            ReadRequest,
+        )
+        .await;
+        let Err(error @ ProviderError::Internal(_)) = outcome else {
+            panic!("incomplete plan-time reads must return an internal error: {outcome:?}")
+        };
+        let error =
+            carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(error)
+                .to_string();
+        assert!(
+            error.contains("AWS read omitted required canonical attribute vpc_id"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn sqs_missing_queue_arn_stays_pending_and_plan_time_read_is_internal() {
+        use winterbaume_core::{MockAws, MockRequest, MockResponse, MockService};
+
+        struct PartialQueue;
+        impl MockService for PartialQueue {
+            fn service_name(&self) -> &str {
+                "partial-sqs-queue"
+            }
+
+            fn url_patterns(&self) -> Vec<&str> {
+                vec![r"^https://sqs\."]
+            }
+
+            fn handle(
+                &self,
+                request: MockRequest,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MockResponse> + Send + '_>>
+            {
+                let response = match request
+                    .headers
+                    .get("x-amz-target")
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                {
+                    "AmazonSQS.GetQueueAttributes" => MockResponse::json(
+                        200,
+                        r#"{"Attributes":{"VisibilityTimeout":"30","MessageRetentionPeriod":"345600","DelaySeconds":"0","MaximumMessageSize":"1048576","ReceiveMessageWaitTimeSeconds":"0","CreatedTimestamp":"1","LastModifiedTimestamp":"1"}}"#,
+                    ),
+                    "AmazonSQS.ListQueueTags" => MockResponse::json(200, r#"{"Tags":{}}"#),
+                    target => panic!("unexpected SQS operation: {target}"),
+                };
+                Box::pin(async move { response })
+            }
+        }
+
+        let mock = MockAws::builder().with_service(PartialQueue).build();
+        let config = crate::BoundedSdkConfig::for_test(mock.sdk_config("us-east-1").await);
+        let provider =
+            crate::AwsProvider::from_sdk_config("us-east-1".into(), vec![], vec![], &config);
+        assert_incomplete_managed_read(
+            &provider,
+            "sqs.Queue",
+            "https://sqs.us-east-1.amazonaws.com/123456789012/test",
+            "queue_arn",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn s3_missing_ownership_rule_stays_pending_and_plan_time_read_is_internal() {
+        use winterbaume_core::{MockAws, MockRequest, MockResponse, MockService};
+
+        struct PartialOwnershipControls;
+        impl MockService for PartialOwnershipControls {
+            fn service_name(&self) -> &str {
+                "partial-s3-ownership-controls"
+            }
+
+            fn url_patterns(&self) -> Vec<&str> {
+                vec![r"^https://[^/]*s3[.-]"]
+            }
+
+            fn handle(
+                &self,
+                request: MockRequest,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MockResponse> + Send + '_>>
+            {
+                assert_eq!(request.method, "GET");
+                assert!(request.uri.contains("ownershipControls"), "{}", request.uri);
+                Box::pin(async {
+                    MockResponse::xml(
+                        200,
+                        r#"<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>"#,
+                    )
+                })
+            }
+        }
+
+        let mock = MockAws::builder()
+            .with_service(PartialOwnershipControls)
+            .build();
+        let config = crate::BoundedSdkConfig::for_test(mock.sdk_config("us-east-1").await);
+        let provider =
+            crate::AwsProvider::from_sdk_config("us-east-1".into(), vec![], vec![], &config);
+        assert_incomplete_managed_read(
+            &provider,
+            "s3.BucketOwnershipControls",
+            "test-bucket",
+            "object_ownership",
+        )
+        .await;
+    }
+
+    async fn assert_incomplete_managed_read(
+        provider: &crate::AwsProvider,
+        resource_type: &str,
+        identifier: &str,
+        attribute: &str,
+    ) {
+        use carina_core::provider::{AppliedIdentifier, ProviderError, ReadRequest};
+        use carina_core::resource::Resource;
+
+        use crate::provider::CreateCompletion;
+
+        let resource: Resource = Resource::with_provider("aws", resource_type, "test", None);
+        let identifier = AppliedIdentifier::new(identifier).unwrap();
+        let expected = format!("AWS read omitted required canonical attribute {attribute}");
+
+        for kind in [super::ReadBackKind::Create, super::ReadBackKind::Update] {
+            let completion = provider
+                .observe_read_back(
+                    &resource.id,
+                    identifier.clone(),
+                    Default::default(),
+                    Default::default(),
+                    kind,
+                )
+                .await;
+            let CreateCompletion::ReadBackPending { reason, .. } = completion else {
+                panic!("incomplete {resource_type} reads must stay pending: {completion:?}")
+            };
+            let reason =
+                carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(
+                    reason,
+                )
+                .to_string();
+            assert!(reason.contains(&expected), "{reason}");
+        }
+
+        let outcome =
+            carina_core::provider::Provider::read(provider, &resource.id, &identifier, ReadRequest)
+                .await;
+        let Err(error @ ProviderError::Internal(_)) = outcome else {
+            panic!("incomplete plan-time reads must return an internal error: {outcome:?}")
+        };
+        let error =
+            carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(error)
+                .to_string();
+        assert!(error.contains(&expected), "{error}");
+    }
+
+    #[tokio::test]
     async fn read_back_invalid_schema_returns_typed_failure() {
         use super::ReadBackRequirements;
         use carina_core::provider::{AppliedIdentifier, ReadOutcome};
@@ -511,7 +801,7 @@ mod tests {
             &resource.id,
             AppliedIdentifier::new("bucket").unwrap(),
             Default::default(),
-            Err(error),
+            Err(error.into()),
             Default::default(),
         );
         let crate::provider::CreateCompletion::ReadBackPending { reason, .. } = completion else {
@@ -569,7 +859,7 @@ mod tests {
                 &resource.id,
                 AppliedIdentifier::new("bucket").unwrap(),
                 attributes.clone(),
-                Err(error),
+                Err(error.into()),
                 Default::default(),
             );
             let crate::provider::CreateCompletion::Partial {

@@ -11,7 +11,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
 use crate::read_models_generated::S3BucketOwnershipControlsReadModel;
 use crate::send_models_generated::{
     S3BucketOwnershipControlsCreateInput, S3BucketOwnershipControlsUpdateInput,
@@ -23,7 +23,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let bucket = identifier.as_str();
 
@@ -39,11 +39,9 @@ impl AwsProvider {
                 let rule = output
                     .ownership_controls()
                     .and_then(|controls| controls.rules().first())
-                    .ok_or_else(|| {
-                        ProviderError::api_error(
-                            "GetBucketOwnershipControls returned no ownership rule",
-                        )
-                        .for_resource(id.clone())
+                    .ok_or_else(|| IncompleteRead {
+                        id: id.clone(),
+                        attribute: "object_ownership",
                     })?;
                 let model = S3BucketOwnershipControlsReadModel {
                     bucket: crate::read_model::applied_identifier_value(identifier),
@@ -61,7 +59,8 @@ impl AwsProvider {
                 }
                 Err(
                     api_error_with_meta("Failed to get bucket ownership controls", e)
-                        .for_resource(id.clone()),
+                        .for_resource(id.clone())
+                        .into(),
                 )
             }
         }
@@ -106,7 +105,7 @@ impl AwsProvider {
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let crate::send_models_generated::S3BucketOwnershipControlsUpdateParts { object_ownership } =
             S3BucketOwnershipControlsUpdateInput::decode(to, _schema)?.into_parts();
         let object_ownership = object_ownership.into_inner();
@@ -119,7 +118,7 @@ impl AwsProvider {
         id: &ResourceId,
         bucket: &AppliedIdentifier,
         object_ownership: String,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let rule = OwnershipControlsRule::builder()

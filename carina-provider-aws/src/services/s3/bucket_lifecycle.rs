@@ -18,7 +18,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, enum_attr_error, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketLifecycleConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketLifecycleConfigurationCreateInput, S3BucketLifecycleConfigurationUpdateInput,
@@ -30,7 +30,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let bucket = identifier.as_str();
 
         let result = self
@@ -64,7 +64,8 @@ impl AwsProvider {
                 }
                 Err(
                     api_error_with_meta("Failed to get bucket lifecycle configuration", e)
-                        .for_resource(id.clone()),
+                        .for_resource(id.clone())
+                        .into(),
                 )
             }
         }
@@ -109,7 +110,7 @@ impl AwsProvider {
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = S3BucketLifecycleConfigurationUpdateInput::decode(to)?;
         let crate::send_models_generated::S3BucketLifecycleConfigurationUpdateParts { rules } =
             input.into_parts();
@@ -124,7 +125,7 @@ impl AwsProvider {
         bucket: &AppliedIdentifier,
         rules: &Value,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let rules = match rules {

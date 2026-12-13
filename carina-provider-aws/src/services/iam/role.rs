@@ -12,7 +12,7 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::IamRoleReadModelSupplement;
 use crate::send_models_generated::{IamRoleCreateInput, IamRoleUpdateInput};
 
@@ -37,7 +37,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -82,7 +82,9 @@ impl AwsProvider {
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get IAM role", e).for_resource(id.clone()))
+                Err(api_error_with_meta("Failed to get IAM role", e)
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -175,7 +177,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = IamRoleUpdateInput::decode(to)?;
         let crate::send_models_generated::IamRoleUpdateParts { tags } = input.into_parts();
         let tags = tags.into_inner();

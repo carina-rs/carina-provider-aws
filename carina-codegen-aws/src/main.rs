@@ -4608,6 +4608,7 @@ fn generate_provider_code(
          \x20   AbsoluteBindingAddress, ConcreteValue, DataSource, NoPlaceholder, ResourceId, SnapshotState, State, Value,\n\
          };\n\
          use crate::AwsProvider;\n\
+         use crate::read_model::AwsReadError;\n\
          use crate::error_helpers::api_error_with_meta;\n\n",
     );
 
@@ -4690,7 +4691,7 @@ fn generate_provider_code(
                      self,\n\
                      resource_id: &ResourceId,\n\
                      supplement: crate::read_models_generated::{supplement_type},\n\
-                 ) -> ProviderResult<(Option<String>, crate::read_models_generated::{model_type})> {{\n"
+                 ) -> Result<(Option<String>, crate::read_models_generated::{model_type}), AwsReadError> {{\n"
         ));
         code.push_str("        let Self {\n");
         for field_name in &field_names {
@@ -4801,7 +4802,7 @@ fn generate_provider_code(
                  \x20       identifier: &AppliedIdentifier,\n\
                  \x20       from: &SnapshotState,\n\
                  \x20       to: &crate::helpers::UpdateResource,\n\
-                 \x20   ) -> ProviderResult<ProviderResult<ReadOutcome>> {{\n\
+                 \x20   ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {{\n\
                  \x20       let input = crate::send_models_generated::{}::decode(to)?;\n\
                  \x20       let crate::send_models_generated::{} {{ tags }} = input.into_parts();\n\
                  \x20       let tags = tags.into_inner();\n\
@@ -4819,7 +4820,7 @@ fn generate_provider_code(
                  \x20       id: ResourceId,\n\
                  \x20       identifier: &AppliedIdentifier,\n\
                  \x20       to: &crate::helpers::UpdateResource,\n\
-                 \x20   ) -> ProviderResult<ProviderResult<ReadOutcome>> {{\n\
+                 \x20   ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {{\n\
                  \x20       let input = crate::send_models_generated::{}::decode(to)?;\n\
                  \x20       let crate::send_models_generated::{} = input.into_parts();\n\
                  \x20       Ok(self.{}(&id, identifier).await)\n\
@@ -6105,7 +6106,7 @@ fn generate_read_models_code(
          use carina_core::resource::Value;\n\n\
          use carina_core::schema::ValidatedResourceSchema;\n\n\
          use crate::read_model::{\n\
-         \x20   DataSourceReadModel, ManagedReadModel, cached_validated_read_schema, sealed,\n\
+         \x20   AwsReadError, DataSourceReadModel, ManagedReadModel, cached_validated_read_schema, sealed,\n\
          \x20   validate_read_attributes,\n\
          };\n\n",
     );
@@ -6178,7 +6179,7 @@ fn generate_read_models_code(
         code.push_str(&format!("impl sealed::Sealed for {model_name} {{}}\n\n"));
         code.push_str(&format!(
             "impl ManagedReadModel for {model_name} {{\n\
-             \x20   fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {{\n"
+             \x20   fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {{\n"
         ));
         code.push_str("        let Self {\n");
         for attr in &readable {

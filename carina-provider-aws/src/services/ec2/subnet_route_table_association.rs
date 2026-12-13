@@ -5,7 +5,7 @@ use carina_core::resource::{AbsoluteBindingAddress, NoPlaceholder, Resource, Res
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::Ec2SubnetRouteTableAssociationReadModelSupplement;
 use crate::send_models_generated::{
     Ec2SubnetRouteTableAssociationCreateInput, Ec2SubnetRouteTableAssociationUpdateInput,
@@ -17,7 +17,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -119,7 +119,7 @@ impl AwsProvider {
         id: ResourceId,
         identifier: &AppliedIdentifier,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2SubnetRouteTableAssociationUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2SubnetRouteTableAssociationUpdateParts =
             input.into_parts();

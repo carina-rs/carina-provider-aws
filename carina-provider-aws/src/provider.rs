@@ -35,6 +35,7 @@ use crate::read_back::{
     NonEmptyAttributeNames, ReadBackCompletion, ReadBackContinuation, ReadBackKind,
     finish_final_read_back, invalid_read_back,
 };
+use crate::read_model::AwsReadError;
 use crate::{AwsCreateResource, AwsProvider};
 
 pub(crate) const POLL_AFTER_SECS: u32 = 5;
@@ -1330,6 +1331,103 @@ fn native_resume_step(
 }
 
 impl AwsProvider {
+    pub(crate) async fn read_managed(
+        &self,
+        id: &ResourceId,
+        identifier: &AppliedIdentifier,
+    ) -> Result<ReadOutcome, AwsReadError> {
+        match id.resource_type.as_str() {
+            "s3.Bucket" => self.read_s3_bucket(id, identifier).await,
+            "s3.BucketPolicy" => self.read_s3_bucket_policy(id, identifier).await,
+            "s3.BucketPublicAccessBlock" => {
+                self.read_s3_bucket_public_access_block(id, identifier)
+                    .await
+            }
+            "s3.BucketVersioning" => self.read_s3_bucket_versioning(id, identifier).await,
+            "s3.BucketObjectLockConfiguration" => {
+                self.read_s3_bucket_object_lock_configuration(id, identifier)
+                    .await
+            }
+            "s3.BucketServerSideEncryptionConfiguration" => {
+                self.read_s3_bucket_server_side_encryption_configuration(id, identifier)
+                    .await
+            }
+            "s3.BucketAcl" => self.read_s3_bucket_acl(id, identifier).await,
+            "s3.BucketOwnershipControls" => {
+                self.read_s3_bucket_ownership_controls(id, identifier).await
+            }
+            "s3.BucketReplicationConfiguration" => {
+                self.read_s3_bucket_replication_configuration(id, identifier)
+                    .await
+            }
+            "s3.BucketLifecycleConfiguration" => {
+                self.read_s3_bucket_lifecycle_configuration(id, identifier)
+                    .await
+            }
+            "s3.BucketWebsiteConfiguration" => {
+                self.read_s3_bucket_website_configuration(id, identifier)
+                    .await
+            }
+            "s3.BucketCorsConfiguration" => {
+                self.read_s3_bucket_cors_configuration(id, identifier).await
+            }
+            "s3.BucketNotificationConfiguration" => {
+                self.read_s3_bucket_notification_configuration(id, identifier)
+                    .await
+            }
+            "s3.BucketLogging" => self.read_s3_bucket_logging(id, identifier).await,
+            "ec2.Eip" => self.read_ec2_eip(id, identifier).await,
+            "ec2.Vpc" => self.read_ec2_vpc(id, identifier).await,
+            "ec2.Subnet" => self.read_ec2_subnet(id, identifier).await,
+            "ec2.InternetGateway" => self.read_ec2_internet_gateway(id, identifier).await,
+            "ec2.NatGateway" => self.read_ec2_nat_gateway(id, identifier).await,
+            "ec2.RouteTable" => self.read_ec2_route_table(id, identifier).await,
+            "ec2.Route" => self.read_ec2_route(id, identifier).await,
+            "ec2.SecurityGroup" => self.read_ec2_security_group(id, identifier).await,
+            "ec2.SecurityGroupIngress" => {
+                self.read_ec2_security_group_ingress(id, identifier).await
+            }
+            "ec2.SecurityGroupEgress" => self.read_ec2_security_group_egress(id, identifier).await,
+            "ec2.SubnetRouteTableAssociation" => {
+                self.read_ec2_subnet_route_table_association(id, identifier)
+                    .await
+            }
+            "ec2.FlowLog" => self.read_ec2_flow_log(id, identifier).await,
+            "ec2.VpcEndpoint" => self.read_ec2_vpc_endpoint(id, identifier).await,
+            "ec2.VpcGatewayAttachment" => {
+                self.read_ec2_vpc_gateway_attachment(id, identifier).await
+            }
+            "ec2.VpnGateway" => self.read_ec2_vpn_gateway(id, identifier).await,
+            "ec2.TransitGateway" => self.read_ec2_transit_gateway(id, identifier).await,
+            "ec2.TransitGatewayAttachment" => {
+                self.read_ec2_transit_gateway_attachment(id, identifier)
+                    .await
+            }
+            "ec2.VpcPeeringConnection" => {
+                self.read_ec2_vpc_peering_connection(id, identifier).await
+            }
+            "ec2.EgressOnlyInternetGateway" => {
+                self.read_ec2_egress_only_internet_gateway(id, identifier)
+                    .await
+            }
+            "organizations.Account" => self.read_organizations_account(id, identifier).await,
+            "organizations.Organization" => {
+                self.read_organizations_organization(id, identifier).await
+            }
+            "iam.Role" => self.read_iam_role(id, identifier).await,
+            "logs.LogGroup" => self.read_logs_log_group(id, identifier).await,
+            "route53.RecordSet" => self.read_route53_record_set(id, identifier).await,
+            "acm.Certificate" => self.read_acm_certificate(id, identifier).await,
+            "sqs.Queue" => self.read_sqs_queue(id, identifier).await,
+            _ => Err(ProviderError::internal(format!(
+                "Unknown resource type: {}",
+                id.resource_type
+            ))
+            .for_resource(id.clone())
+            .into()),
+        }
+    }
+
     fn operation_budget(&self, resource_type: &str, kind: OperationKind) -> Duration {
         self.resource_schema(resource_type)
             .and_then(|schema| schema.operation_config())
@@ -1341,7 +1439,7 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: AppliedIdentifier,
         attributes: HashMap<String, Value>,
-        outcome: ProviderResult<ReadOutcome>,
+        outcome: Result<ReadOutcome, AwsReadError>,
     ) -> CreateCompletion {
         let requirements = match self.declared_read_back_requirements(id, &attributes) {
             Ok(requirements) => requirements,
@@ -1783,7 +1881,7 @@ impl AwsProvider {
         id: &ResourceId,
         kind: Ec2TaggedResourceKind,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         match kind {
             Ec2TaggedResourceKind::Vpc => self.read_ec2_vpc(id, identifier).await,
             Ec2TaggedResourceKind::Subnet => self.read_ec2_subnet(id, identifier).await,
@@ -2891,7 +2989,7 @@ impl AwsProvider {
         &self,
         resource: &Resource<impl Sized, NoPlaceholder, AbsoluteBindingAddress, impl Sized>,
         resumed: R,
-        outcome: ProviderResult<ReadOutcome>,
+        outcome: Result<ReadOutcome, AwsReadError>,
         poll_request: PollRequest,
     ) -> Result<R::Step, R::Verdict> {
         let completion = self.create_outcome_from_read(
@@ -3947,101 +4045,9 @@ impl Provider for AwsProvider {
         let id = id.clone();
         let identifier = identifier.clone();
         Box::pin(async move {
-            let state = match id.resource_type.as_str() {
-                "s3.Bucket" => self.read_s3_bucket(&id, &identifier).await,
-                "s3.BucketPolicy" => self.read_s3_bucket_policy(&id, &identifier).await,
-                "s3.BucketPublicAccessBlock" => {
-                    self.read_s3_bucket_public_access_block(&id, &identifier)
-                        .await
-                }
-                "s3.BucketVersioning" => self.read_s3_bucket_versioning(&id, &identifier).await,
-                "s3.BucketObjectLockConfiguration" => {
-                    self.read_s3_bucket_object_lock_configuration(&id, &identifier)
-                        .await
-                }
-                "s3.BucketServerSideEncryptionConfiguration" => {
-                    self.read_s3_bucket_server_side_encryption_configuration(&id, &identifier)
-                        .await
-                }
-                "s3.BucketAcl" => self.read_s3_bucket_acl(&id, &identifier).await,
-                "s3.BucketOwnershipControls" => {
-                    self.read_s3_bucket_ownership_controls(&id, &identifier)
-                        .await
-                }
-                "s3.BucketReplicationConfiguration" => {
-                    self.read_s3_bucket_replication_configuration(&id, &identifier)
-                        .await
-                }
-                "s3.BucketLifecycleConfiguration" => {
-                    self.read_s3_bucket_lifecycle_configuration(&id, &identifier)
-                        .await
-                }
-                "s3.BucketWebsiteConfiguration" => {
-                    self.read_s3_bucket_website_configuration(&id, &identifier)
-                        .await
-                }
-                "s3.BucketCorsConfiguration" => {
-                    self.read_s3_bucket_cors_configuration(&id, &identifier)
-                        .await
-                }
-                "s3.BucketNotificationConfiguration" => {
-                    self.read_s3_bucket_notification_configuration(&id, &identifier)
-                        .await
-                }
-                "s3.BucketLogging" => self.read_s3_bucket_logging(&id, &identifier).await,
-                "ec2.Eip" => self.read_ec2_eip(&id, &identifier).await,
-                "ec2.Vpc" => self.read_ec2_vpc(&id, &identifier).await,
-                "ec2.Subnet" => self.read_ec2_subnet(&id, &identifier).await,
-                "ec2.InternetGateway" => self.read_ec2_internet_gateway(&id, &identifier).await,
-                "ec2.NatGateway" => self.read_ec2_nat_gateway(&id, &identifier).await,
-                "ec2.RouteTable" => self.read_ec2_route_table(&id, &identifier).await,
-                "ec2.Route" => self.read_ec2_route(&id, &identifier).await,
-                "ec2.SecurityGroup" => self.read_ec2_security_group(&id, &identifier).await,
-                "ec2.SecurityGroupIngress" => {
-                    self.read_ec2_security_group_ingress(&id, &identifier).await
-                }
-                "ec2.SecurityGroupEgress" => {
-                    self.read_ec2_security_group_egress(&id, &identifier).await
-                }
-                "ec2.SubnetRouteTableAssociation" => {
-                    self.read_ec2_subnet_route_table_association(&id, &identifier)
-                        .await
-                }
-                "ec2.FlowLog" => self.read_ec2_flow_log(&id, &identifier).await,
-                "ec2.VpcEndpoint" => self.read_ec2_vpc_endpoint(&id, &identifier).await,
-                "ec2.VpcGatewayAttachment" => {
-                    self.read_ec2_vpc_gateway_attachment(&id, &identifier).await
-                }
-                "ec2.VpnGateway" => self.read_ec2_vpn_gateway(&id, &identifier).await,
-                "ec2.TransitGateway" => self.read_ec2_transit_gateway(&id, &identifier).await,
-                "ec2.TransitGatewayAttachment" => {
-                    self.read_ec2_transit_gateway_attachment(&id, &identifier)
-                        .await
-                }
-                "ec2.VpcPeeringConnection" => {
-                    self.read_ec2_vpc_peering_connection(&id, &identifier).await
-                }
-                "ec2.EgressOnlyInternetGateway" => {
-                    self.read_ec2_egress_only_internet_gateway(&id, &identifier)
-                        .await
-                }
-                "organizations.Account" => self.read_organizations_account(&id, &identifier).await,
-                "organizations.Organization" => {
-                    self.read_organizations_organization(&id, &identifier).await
-                }
-                "iam.Role" => self.read_iam_role(&id, &identifier).await,
-                "logs.LogGroup" => self.read_logs_log_group(&id, &identifier).await,
-                "route53.RecordSet" => self.read_route53_record_set(&id, &identifier).await,
-                "acm.Certificate" => self.read_acm_certificate(&id, &identifier).await,
-                "sqs.Queue" => self.read_sqs_queue(&id, &identifier).await,
-                _ => Err(ProviderError::internal(format!(
-                    "Unknown resource type: {}",
-                    id.resource_type
-                ))
-                .for_resource(id.clone())),
-            }?;
-
-            Ok(state)
+            self.read_managed(&id, &identifier)
+                .await
+                .map_err(AwsReadError::into_provider_error)
         })
     }
 

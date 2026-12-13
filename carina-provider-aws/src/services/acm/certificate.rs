@@ -35,7 +35,7 @@ use crate::helpers::{enum_attr_error, send_aws_operation_with_token};
 use crate::provider::CreateCompletion;
 use crate::provider_generated::AcmCertificateReadFields;
 use crate::read_back::{ReadBackKind, ReadBackRequirements};
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::{AcmCertificateReadModel, AcmCertificateReadModelSupplement};
 use crate::send_models_generated::{AcmCertificateCreateInput, AcmCertificateUpdateInput};
 
@@ -298,7 +298,11 @@ struct CertificateDetailReadFields {
 }
 
 impl CertificateDetailReadFields {
-    fn into_model(self, id: &ResourceId, tags: Value) -> ProviderResult<AcmCertificateReadModel> {
+    fn into_model(
+        self,
+        id: &ResourceId,
+        tags: Value,
+    ) -> Result<AcmCertificateReadModel, AwsReadError> {
         let Self {
             extracted,
             options,
@@ -614,7 +618,8 @@ impl AwsProvider {
                     identifier,
                     fallback,
                     Err(api_error_with_meta("DescribeCertificate failed", error)
-                        .for_resource(id.clone())),
+                        .for_resource(id.clone())
+                        .into()),
                     requirements,
                 );
             }
@@ -638,7 +643,7 @@ impl AwsProvider {
         if let DvoReadiness::Failed(reason) = readiness {
             let observation = match outcome {
                 Ok(read) => Observation::Read(read),
-                Err(error) => Observation::ReadFailed(error),
+                Err(error) => Observation::ReadFailed(error.into_provider_error()),
             };
             return CreateCompletion::Failed {
                 identifier,
@@ -667,7 +672,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let arn = identifier.as_str();
         let output = self
@@ -694,7 +699,7 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
         cert: Option<&carina_aws_types::sdk::acm::types::CertificateDetail>,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let Some(cert) = cert else {
             return Ok(ReadOutcome::not_found(id.clone()));
         };
@@ -942,6 +947,121 @@ mod tests {
             Value::Concrete(ConcreteValue::String("DNS".to_string().into())),
         );
         resource
+    }
+
+    async fn partial_certificate_detail_provider() -> crate::AwsProvider {
+        use winterbaume_core::{MockAws, MockRequest, MockResponse, MockService};
+
+        struct PartialCertificateDetail;
+        impl MockService for PartialCertificateDetail {
+            fn service_name(&self) -> &str {
+                "partial-acm-certificate"
+            }
+
+            fn url_patterns(&self) -> Vec<&str> {
+                vec![r"^https://acm\."]
+            }
+
+            fn handle(
+                &self,
+                request: MockRequest,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MockResponse> + Send + '_>>
+            {
+                let target = request
+                    .headers
+                    .get("x-amz-target")
+                    .expect("ACM target")
+                    .to_str()
+                    .unwrap();
+                let response = match target {
+                    "CertificateManager.DescribeCertificate" => {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(&request.body).unwrap();
+                        let arn = body["CertificateArn"].as_str().expect("certificate ARN");
+                        MockResponse::json(
+                            200,
+                            serde_json::json!({"Certificate": {"CertificateArn": arn}}).to_string(),
+                        )
+                    }
+                    "CertificateManager.ListTagsForCertificate" => {
+                        MockResponse::json(200, r#"{"Tags":[]}"#)
+                    }
+                    other => panic!("unexpected ACM target: {other}"),
+                };
+                Box::pin(async move { response })
+            }
+        }
+
+        let mock = MockAws::builder()
+            .with_service(PartialCertificateDetail)
+            .build();
+        let config = crate::BoundedSdkConfig::for_test(mock.sdk_config("us-east-1").await);
+        crate::AwsProvider::from_sdk_config("us-east-1".into(), vec![], vec![], &config)
+    }
+
+    // Regression for #723: in ap-northeast-1 on 2026-12-13, a present but partial
+    // CertificateDetail ended create with "post-apply read-back failed: [acm.Certificate.cert]
+    // AWS read omitted required canonical attribute domain_name" and every attribute missing.
+    // The create read-back must stay pending while the certificate detail is incomplete.
+    #[tokio::test]
+    async fn create_read_back_of_partial_certificate_detail_stays_pending() {
+        let provider = partial_certificate_detail_provider().await;
+        let resource = dns_certificate_resource();
+        let id = &resource.id;
+        let attributes = resource.resolved_attributes();
+        let requirements = provider
+            .declared_read_back_requirements(id, &attributes)
+            .unwrap();
+        let identifier = AppliedIdentifier::new(
+            "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000001",
+        )
+        .unwrap();
+
+        let completion = provider
+            .observe_read_back(
+                id,
+                identifier,
+                attributes,
+                requirements,
+                crate::read_back::ReadBackKind::Create,
+            )
+            .await;
+
+        let reason = match &completion {
+            CreateCompletion::ReadBackPending { .. } => return,
+            CreateCompletion::Partial { reason, .. } => reason,
+            CreateCompletion::Failed { error, .. } => error,
+            CreateCompletion::Success(_) => {
+                panic!("expected ReadBackPending, got {completion:?} (no failure reason)")
+            }
+        };
+        let reason = carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(
+            reason.clone(),
+        );
+        panic!("expected ReadBackPending, got {completion:?}; reason: {reason}");
+    }
+
+    #[tokio::test]
+    async fn plan_time_read_of_partial_certificate_detail_is_an_internal_error() {
+        let provider = partial_certificate_detail_provider().await;
+        let resource = dns_certificate_resource();
+        let identifier = AppliedIdentifier::new(
+            "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000001",
+        )
+        .unwrap();
+
+        let outcome = carina_core::provider::Provider::read(
+            &provider,
+            &resource.id,
+            &identifier,
+            carina_core::provider::ReadRequest,
+        )
+        .await;
+
+        assert!(
+            matches!(&outcome, Err(ProviderError::Internal(_))),
+            "expected an internal error for a partial plan-time read, got {outcome:?}"
+        );
     }
 
     fn cert_with(dvs: Vec<DomainValidation>) -> CertificateDetail {

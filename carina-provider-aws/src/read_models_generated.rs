@@ -13,7 +13,7 @@ use carina_core::resource::Value;
 use carina_core::schema::ValidatedResourceSchema;
 
 use crate::read_model::{
-    DataSourceReadModel, ManagedReadModel, cached_validated_read_schema, sealed,
+    AwsReadError, DataSourceReadModel, ManagedReadModel, cached_validated_read_schema, sealed,
     validate_read_attributes,
 };
 
@@ -39,7 +39,7 @@ pub(crate) struct Ec2VpcReadModelSupplement {
 impl sealed::Sealed for Ec2VpcReadModel {}
 
 impl ManagedReadModel for Ec2VpcReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             cidr_block,
             enable_dns_hostnames,
@@ -106,7 +106,7 @@ pub(crate) struct Ec2SubnetReadModelSupplement {
 impl sealed::Sealed for Ec2SubnetReadModel {}
 
 impl ManagedReadModel for Ec2SubnetReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             assign_ipv6_address_on_creation,
             availability_zone,
@@ -196,7 +196,7 @@ pub(crate) struct Ec2InternetGatewayReadModelSupplement {
 impl sealed::Sealed for Ec2InternetGatewayReadModel {}
 
 impl ManagedReadModel for Ec2InternetGatewayReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             vpc_id,
             internet_gateway_id,
@@ -237,7 +237,7 @@ pub(crate) struct Ec2RouteTableReadModelSupplement {
 impl sealed::Sealed for Ec2RouteTableReadModel {}
 
 impl ManagedReadModel for Ec2RouteTableReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             vpc_id,
             route_table_id,
@@ -275,7 +275,7 @@ pub(crate) struct Ec2RouteReadModelSupplement {
 impl sealed::Sealed for Ec2RouteReadModel {}
 
 impl ManagedReadModel for Ec2RouteReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             destination_cidr_block,
             gateway_id,
@@ -320,7 +320,7 @@ pub(crate) struct Ec2SecurityGroupReadModelSupplement {
 impl sealed::Sealed for Ec2SecurityGroupReadModel {}
 
 impl ManagedReadModel for Ec2SecurityGroupReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             description,
             group_name,
@@ -373,7 +373,7 @@ pub(crate) struct Ec2SecurityGroupIngressReadModelSupplement {
 impl sealed::Sealed for Ec2SecurityGroupIngressReadModel {}
 
 impl ManagedReadModel for Ec2SecurityGroupIngressReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             cidr_ip,
             cidr_ipv6,
@@ -458,7 +458,7 @@ pub(crate) struct Ec2SecurityGroupEgressReadModelSupplement {
 impl sealed::Sealed for Ec2SecurityGroupEgressReadModel {}
 
 impl ManagedReadModel for Ec2SecurityGroupEgressReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             cidr_ip,
             cidr_ipv6,
@@ -531,7 +531,7 @@ pub(crate) struct Ec2EgressOnlyInternetGatewayReadModelSupplement {
 impl sealed::Sealed for Ec2EgressOnlyInternetGatewayReadModel {}
 
 impl ManagedReadModel for Ec2EgressOnlyInternetGatewayReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             vpc_id,
             egress_only_internet_gateway_id,
@@ -575,7 +575,7 @@ pub(crate) struct Ec2EipReadModelSupplement {
 impl sealed::Sealed for Ec2EipReadModel {}
 
 impl ManagedReadModel for Ec2EipReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             address,
             domain,
@@ -638,7 +638,7 @@ pub(crate) struct Ec2FlowLogReadModelSupplement {
 impl sealed::Sealed for Ec2FlowLogReadModel {}
 
 impl ManagedReadModel for Ec2FlowLogReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             deliver_logs_permission_arn,
             log_destination,
@@ -717,7 +717,7 @@ pub(crate) struct Ec2NatGatewayReadModelSupplement {
 impl sealed::Sealed for Ec2NatGatewayReadModel {}
 
 impl ManagedReadModel for Ec2NatGatewayReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             allocation_id,
             availability_mode,
@@ -778,7 +778,7 @@ pub(crate) struct Ec2SubnetRouteTableAssociationReadModelSupplement {}
 impl sealed::Sealed for Ec2SubnetRouteTableAssociationReadModel {}
 
 impl ManagedReadModel for Ec2SubnetRouteTableAssociationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             route_table_id,
             subnet_id,
@@ -816,7 +816,7 @@ pub(crate) struct Ec2TransitGatewayReadModelSupplement {
 impl sealed::Sealed for Ec2TransitGatewayReadModel {}
 
 impl ManagedReadModel for Ec2TransitGatewayReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             description,
             options,
@@ -862,7 +862,7 @@ pub(crate) struct Ec2TransitGatewayAttachmentReadModelSupplement {
 impl sealed::Sealed for Ec2TransitGatewayAttachmentReadModel {}
 
 impl ManagedReadModel for Ec2TransitGatewayAttachmentReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             options,
             subnet_ids,
@@ -921,7 +921,7 @@ pub(crate) struct Ec2VpcEndpointReadModelSupplement {
 impl sealed::Sealed for Ec2VpcEndpointReadModel {}
 
 impl ManagedReadModel for Ec2VpcEndpointReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             policy_document,
             private_dns_enabled,
@@ -985,7 +985,7 @@ pub(crate) struct Ec2VpcGatewayAttachmentReadModel {
 impl sealed::Sealed for Ec2VpcGatewayAttachmentReadModel {}
 
 impl ManagedReadModel for Ec2VpcGatewayAttachmentReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             internet_gateway_id,
             vpc_id,
@@ -1030,7 +1030,7 @@ pub(crate) struct Ec2VpcPeeringConnectionReadModelSupplement {
 impl sealed::Sealed for Ec2VpcPeeringConnectionReadModel {}
 
 impl ManagedReadModel for Ec2VpcPeeringConnectionReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             peer_owner_id,
             peer_vpc_id,
@@ -1079,7 +1079,7 @@ pub(crate) struct Ec2VpnGatewayReadModelSupplement {
 impl sealed::Sealed for Ec2VpnGatewayReadModel {}
 
 impl ManagedReadModel for Ec2VpnGatewayReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             amazon_side_asn,
             availability_zone,
@@ -1123,7 +1123,7 @@ pub(crate) struct S3BucketReadModel {
 impl sealed::Sealed for S3BucketReadModel {}
 
 impl ManagedReadModel for S3BucketReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             arn,
@@ -1165,7 +1165,7 @@ pub(crate) struct S3BucketPolicyReadModel {
 impl sealed::Sealed for S3BucketPolicyReadModel {}
 
 impl ManagedReadModel for S3BucketPolicyReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self { bucket, policy } = self;
         let mut attributes = HashMap::with_capacity(2);
         attributes.insert("bucket".to_string(), bucket);
@@ -1189,7 +1189,7 @@ pub(crate) struct S3BucketVersioningReadModel {
 impl sealed::Sealed for S3BucketVersioningReadModel {}
 
 impl ManagedReadModel for S3BucketVersioningReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self { bucket, status } = self;
         let mut attributes = HashMap::with_capacity(2);
         attributes.insert("bucket".to_string(), bucket);
@@ -1216,7 +1216,7 @@ pub(crate) struct S3BucketObjectLockConfigurationReadModel {
 impl sealed::Sealed for S3BucketObjectLockConfigurationReadModel {}
 
 impl ManagedReadModel for S3BucketObjectLockConfigurationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             object_lock_enabled,
@@ -1251,7 +1251,7 @@ pub(crate) struct S3BucketAclReadModel {
 impl sealed::Sealed for S3BucketAclReadModel {}
 
 impl ManagedReadModel for S3BucketAclReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self { acl, bucket } = self;
         let mut attributes = HashMap::with_capacity(2);
         attributes.insert("acl".to_string(), acl);
@@ -1275,7 +1275,7 @@ pub(crate) struct S3BucketOwnershipControlsReadModel {
 impl sealed::Sealed for S3BucketOwnershipControlsReadModel {}
 
 impl ManagedReadModel for S3BucketOwnershipControlsReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             object_ownership,
@@ -1306,7 +1306,7 @@ pub(crate) struct S3BucketServerSideEncryptionConfigurationReadModel {
 impl sealed::Sealed for S3BucketServerSideEncryptionConfigurationReadModel {}
 
 impl ManagedReadModel for S3BucketServerSideEncryptionConfigurationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self { bucket, rules } = self;
         let mut attributes = HashMap::with_capacity(2);
         attributes.insert("bucket".to_string(), bucket);
@@ -1339,7 +1339,7 @@ pub(crate) struct S3BucketReplicationConfigurationReadModel {
 impl sealed::Sealed for S3BucketReplicationConfigurationReadModel {}
 
 impl ManagedReadModel for S3BucketReplicationConfigurationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             role,
@@ -1372,7 +1372,7 @@ pub(crate) struct S3BucketLifecycleConfigurationReadModel {
 impl sealed::Sealed for S3BucketLifecycleConfigurationReadModel {}
 
 impl ManagedReadModel for S3BucketLifecycleConfigurationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self { bucket, rules } = self;
         let mut attributes = HashMap::with_capacity(2);
         attributes.insert("bucket".to_string(), bucket);
@@ -1402,7 +1402,7 @@ pub(crate) struct S3BucketWebsiteConfigurationReadModel {
 impl sealed::Sealed for S3BucketWebsiteConfigurationReadModel {}
 
 impl ManagedReadModel for S3BucketWebsiteConfigurationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             index_document,
@@ -1443,7 +1443,7 @@ pub(crate) struct S3BucketCorsConfigurationReadModel {
 impl sealed::Sealed for S3BucketCorsConfigurationReadModel {}
 
 impl ManagedReadModel for S3BucketCorsConfigurationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self { bucket, cors_rules } = self;
         let mut attributes = HashMap::with_capacity(2);
         attributes.insert("bucket".to_string(), bucket);
@@ -1474,7 +1474,7 @@ pub(crate) struct S3BucketNotificationConfigurationReadModel {
 impl sealed::Sealed for S3BucketNotificationConfigurationReadModel {}
 
 impl ManagedReadModel for S3BucketNotificationConfigurationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             topic_configurations,
@@ -1522,7 +1522,7 @@ pub(crate) struct S3BucketLoggingReadModel {
 impl sealed::Sealed for S3BucketLoggingReadModel {}
 
 impl ManagedReadModel for S3BucketLoggingReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             target_bucket,
@@ -1558,7 +1558,7 @@ pub(crate) struct S3BucketPublicAccessBlockReadModel {
 impl sealed::Sealed for S3BucketPublicAccessBlockReadModel {}
 
 impl ManagedReadModel for S3BucketPublicAccessBlockReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             bucket,
             block_public_acls,
@@ -1605,7 +1605,7 @@ pub(crate) struct OrganizationsOrganizationReadModelSupplement {}
 impl sealed::Sealed for OrganizationsOrganizationReadModel {}
 
 impl ManagedReadModel for OrganizationsOrganizationReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             feature_set,
             arn,
@@ -1668,7 +1668,7 @@ pub(crate) struct OrganizationsAccountReadModelSupplement {
 impl sealed::Sealed for OrganizationsAccountReadModel {}
 
 impl ManagedReadModel for OrganizationsAccountReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             account_name,
             email,
@@ -1730,7 +1730,7 @@ pub(crate) struct Route53RecordSetReadModelSupplement {
 impl sealed::Sealed for Route53RecordSetReadModel {}
 
 impl ManagedReadModel for Route53RecordSetReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             alias_target,
             name,
@@ -1782,7 +1782,7 @@ pub(crate) struct IamRoleReadModelSupplement {
 impl sealed::Sealed for IamRoleReadModel {}
 
 impl ManagedReadModel for IamRoleReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             assume_role_policy_document,
             description,
@@ -1843,7 +1843,7 @@ pub(crate) struct LogsLogGroupReadModelSupplement {
 impl sealed::Sealed for LogsLogGroupReadModel {}
 
 impl ManagedReadModel for LogsLogGroupReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             deletion_protection_enabled,
             kms_key_id,
@@ -1906,7 +1906,7 @@ pub(crate) struct AcmCertificateReadModelSupplement {
 impl sealed::Sealed for AcmCertificateReadModel {}
 
 impl ManagedReadModel for AcmCertificateReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             domain_name,
             key_algorithm,
@@ -1995,7 +1995,7 @@ pub(crate) struct SqsQueueReadModel {
 impl sealed::Sealed for SqsQueueReadModel {}
 
 impl ManagedReadModel for SqsQueueReadModel {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>> {
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError> {
         let Self {
             queue_name,
             policy,

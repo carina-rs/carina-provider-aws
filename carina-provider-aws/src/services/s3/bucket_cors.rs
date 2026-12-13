@@ -11,7 +11,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketCorsConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketCorsConfigurationCreateInput, S3BucketCorsConfigurationUpdateInput,
@@ -23,7 +23,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let bucket = identifier.as_str();
 
         let result = self.s3_client.get_bucket_cors().bucket(bucket).send().await;
@@ -48,7 +48,8 @@ impl AwsProvider {
                 }
                 Err(
                     api_error_with_meta("Failed to get bucket cors configuration", e)
-                        .for_resource(id.clone()),
+                        .for_resource(id.clone())
+                        .into(),
                 )
             }
         }
@@ -88,7 +89,7 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = S3BucketCorsConfigurationUpdateInput::decode(to)?;
         let crate::send_models_generated::S3BucketCorsConfigurationUpdateParts { cors_rules } =
             input.into_parts();
@@ -101,7 +102,7 @@ impl AwsProvider {
         id: &ResourceId,
         bucket: &AppliedIdentifier,
         cors_rules: &Value,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let rules = match cors_rules {

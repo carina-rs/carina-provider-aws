@@ -39,9 +39,54 @@ pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
+/// A required canonical field was absent from the read response.
+#[derive(Debug)]
+pub(crate) struct IncompleteRead {
+    pub(crate) id: ResourceId,
+    pub(crate) attribute: &'static str,
+}
+
+/// Preserve incomplete reads until the caller chooses its read policy.
+#[derive(Debug)]
+pub(crate) enum AwsReadError {
+    Incomplete(IncompleteRead),
+    Provider(ProviderError),
+}
+
+impl From<ProviderError> for AwsReadError {
+    fn from(error: ProviderError) -> Self {
+        Self::Provider(error)
+    }
+}
+
+impl From<IncompleteRead> for AwsReadError {
+    fn from(error: IncompleteRead) -> Self {
+        Self::Incomplete(error)
+    }
+}
+
+impl AwsReadError {
+    pub(crate) fn into_provider_error(self) -> ProviderError {
+        match self {
+            Self::Incomplete(IncompleteRead { id, attribute }) => ProviderError::internal(format!(
+                "AWS read omitted required canonical attribute {attribute}"
+            ))
+            .for_resource(id),
+            Self::Provider(error) => error,
+        }
+    }
+
+    fn for_resource(self, id: ResourceId) -> Self {
+        match self {
+            Self::Incomplete(error) => Self::Incomplete(IncompleteRead { id, ..error }),
+            Self::Provider(error) => Self::Provider(error.for_resource(id)),
+        }
+    }
+}
+
 /// Implemented only by generated exhaustive read-model structs.
 pub(crate) trait ManagedReadModel: sealed::Sealed {
-    fn into_attributes(self) -> ProviderResult<HashMap<String, Value>>;
+    fn into_attributes(self) -> Result<HashMap<String, Value>, AwsReadError>;
 }
 
 /// Implemented only by generated exhaustive data-source read-model structs.
@@ -53,13 +98,11 @@ pub(crate) trait DataSourceReadModel: sealed::Sealed {
 pub(crate) fn require_read_value(
     id: &ResourceId,
     value: Option<Value>,
-    name: &str,
-) -> ProviderResult<Value> {
-    value.ok_or_else(|| {
-        ProviderError::internal(format!(
-            "AWS read omitted required canonical attribute {name}"
-        ))
-        .for_resource(id.clone())
+    name: &'static str,
+) -> Result<Value, IncompleteRead> {
+    value.ok_or_else(|| IncompleteRead {
+        id: id.clone(),
+        attribute: name,
     })
 }
 
@@ -83,7 +126,7 @@ pub(crate) fn found_managed_read(
     id: &ResourceId,
     identifier: &AppliedIdentifier,
     model: impl ManagedReadModel,
-) -> ProviderResult<ReadOutcome> {
+) -> Result<ReadOutcome, AwsReadError> {
     let attributes = model
         .into_attributes()
         .map_err(|error| error.for_resource(id.clone()))?;

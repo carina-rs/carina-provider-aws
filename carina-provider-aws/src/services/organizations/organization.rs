@@ -6,7 +6,7 @@ use carina_core::schema::CompiledResourceSchema;
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{ManagedReadModel, found_managed_read};
+use crate::read_model::{AwsReadError, ManagedReadModel, found_managed_read};
 use crate::read_models_generated::OrganizationsOrganizationReadModelSupplement;
 use crate::send_models_generated::OrganizationsOrganizationCreateInput;
 
@@ -16,7 +16,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let _identifier = identifier.as_str();
 
@@ -43,7 +43,8 @@ impl AwsProvider {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
                 Err(api_error_with_meta("Failed to describe organization", e)
-                    .for_resource(id.clone()))
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -75,10 +76,12 @@ impl AwsProvider {
 
         if let Some(org) = response.organization() {
             let fields = Self::extract_organizations_organization_attributes(org);
-            let (applied_identifier, model) = fields.into_model(
-                &resource.id,
-                OrganizationsOrganizationReadModelSupplement {},
-            )?;
+            let (applied_identifier, model) = fields
+                .into_model(
+                    &resource.id,
+                    OrganizationsOrganizationReadModelSupplement {},
+                )
+                .map_err(AwsReadError::into_provider_error)?;
             let org_id = applied_identifier.ok_or_else(|| {
                     ProviderError::api_error(
                         "organizations.CreateOrganization returned an organization with an empty provider identifier",
@@ -86,7 +89,9 @@ impl AwsProvider {
                     .for_resource(resource.id.clone())
                     .with_operation("organizations.CreateOrganization")
                 })?;
-            let attributes = model.into_attributes()?;
+            let attributes = model
+                .into_attributes()
+                .map_err(AwsReadError::into_provider_error)?;
             let identifier = crate::helpers::applied_identifier(
                 &resource.id,
                 "organizations.CreateOrganization",

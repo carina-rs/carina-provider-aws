@@ -17,7 +17,7 @@ use crate::helpers::{
     retry_aws_operation_with_token,
 };
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{empty_map_value, found_managed_read};
+use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2NatGatewayReadModelSupplement;
 use crate::send_models_generated::{Ec2NatGatewayCreateInput, Ec2NatGatewayUpdateInput};
 
@@ -209,7 +209,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
         let applied_identifier = identifier;
@@ -380,7 +380,7 @@ impl AwsProvider {
         from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         _schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let input = Ec2NatGatewayUpdateInput::decode(to)?;
         let crate::send_models_generated::Ec2NatGatewayUpdateParts { tags } = input.into_parts();
         let tags = tags.into_inner();

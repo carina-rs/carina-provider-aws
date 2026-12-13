@@ -15,7 +15,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, enum_attr_error, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::found_managed_read;
+use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
 use crate::read_models_generated::S3BucketServerSideEncryptionConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketServerSideEncryptionConfigurationCreateInput,
@@ -28,7 +28,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &AppliedIdentifier,
-    ) -> ProviderResult<ReadOutcome> {
+    ) -> Result<ReadOutcome, AwsReadError> {
         let applied_identifier = identifier;
         let bucket = identifier.as_str();
 
@@ -43,11 +43,9 @@ impl AwsProvider {
             Ok(output) => {
                 let config = output
                     .server_side_encryption_configuration()
-                    .ok_or_else(|| {
-                        ProviderError::api_error(
-                            "GetBucketEncryption returned no encryption configuration",
-                        )
-                        .for_resource(id.clone())
+                    .ok_or_else(|| IncompleteRead {
+                        id: id.clone(),
+                        attribute: "rules",
                     })?;
                 let rules = config.rules().iter().map(rule_to_value).collect();
                 let model = S3BucketServerSideEncryptionConfigurationReadModel {
@@ -63,7 +61,8 @@ impl AwsProvider {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
                 Err(api_error_with_meta("Failed to get bucket encryption", e)
-                    .for_resource(id.clone()))
+                    .for_resource(id.clone())
+                    .into())
             }
         }
     }
@@ -104,7 +103,7 @@ impl AwsProvider {
         _from: &SnapshotState,
         to: &crate::helpers::UpdateResource,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let crate::send_models_generated::S3BucketServerSideEncryptionConfigurationUpdateParts {
             rules,
         } = S3BucketServerSideEncryptionConfigurationUpdateInput::decode(to)?.into_parts();
@@ -119,7 +118,7 @@ impl AwsProvider {
         bucket: &AppliedIdentifier,
         rules: &Value,
         schema: &CompiledResourceSchema,
-    ) -> ProviderResult<ProviderResult<ReadOutcome>> {
+    ) -> ProviderResult<Result<ReadOutcome, AwsReadError>> {
         let applied_identifier = bucket;
         let bucket = bucket.as_str();
         let rules = match rules {
