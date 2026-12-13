@@ -404,6 +404,9 @@ carina_registry_fixture_selected() {
 }
 
 # carina_registry_cleanup: Destroy and state-check registered entries.
+# Entries in one run are registered in dependency order: an entry may read a
+# later one via upstream_state. After a selected entry fails, skip later selected
+# entries in the same run and account so its upstream state stays available.
 # Requires the caller to define with_account_creds(account, command...).
 # Args: [--account account]... [--filter substring]...
 carina_registry_cleanup() {
@@ -411,6 +414,8 @@ carina_registry_cleanup() {
     local filters=()
     local entries=()
     local entry_dir
+    local account_dir
+    local failed_account_dir=""
     local account
     local fixture_path
     local run_dir
@@ -461,13 +466,14 @@ carina_registry_cleanup() {
     done <<< "$list_output"
 
     for entry_dir in ${entries[@]+"${entries[@]}"}; do
-        account=$(basename "$(dirname "$entry_dir")")
+        account_dir=$(dirname "$entry_dir")
+        account=$(basename "$account_dir")
         if ! carina_registry_account_selected \
             "$account" ${accounts[@]+"${accounts[@]}"}; then
             continue
         fi
 
-        run_dir=$(dirname "$(dirname "$entry_dir")")
+        run_dir=$(dirname "$account_dir")
         run_host=$(jq -r '.host // empty' "$run_dir/run.json" 2>/dev/null || true)
         if [ -n "$run_host" ] && [ "$run_host" != "$current_host" ]; then
             echo "$entry_dir: different host ($run_host), skipped"
@@ -515,9 +521,17 @@ carina_registry_cleanup() {
             fi
         fi
 
+        if [ "$account_dir" = "$failed_account_dir" ]; then
+            echo "$entry_dir: skipped (an earlier entry of the same run failed; later entries may depend on it)"
+            found=1
+            skipped=$((skipped + 1))
+            continue
+        fi
+
         if ! carina_registry_validate_meta "$entry_dir"; then
             found=1
             failed=$((failed + 1))
+            failed_account_dir="$account_dir"
             continue
         fi
 
@@ -528,6 +542,7 @@ carina_registry_cleanup() {
         if [ ! -f "$entry_dir/main.crn" ]; then
             echo "ERROR: $entry_dir: missing main.crn" >&2
             failed=$((failed + 1))
+            failed_account_dir="$account_dir"
             continue
         fi
 
@@ -539,6 +554,7 @@ carina_registry_cleanup() {
                 echo "  $destroy_output" >&2
             fi
             failed=$((failed + 1))
+            failed_account_dir="$account_dir"
             continue
         fi
         if grep -q "failed" <<< "$destroy_output"; then
@@ -547,6 +563,7 @@ carina_registry_cleanup() {
                 echo "  $destroy_output" >&2
             fi
             failed=$((failed + 1))
+            failed_account_dir="$account_dir"
             continue
         fi
 
@@ -556,6 +573,7 @@ carina_registry_cleanup() {
                 echo "  $release_output" >&2
             fi
             failed=$((failed + 1))
+            failed_account_dir="$account_dir"
             continue
         fi
         echo "Destroyed and released: $entry_dir"

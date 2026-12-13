@@ -587,6 +587,48 @@ assert_contains "$cleanup_output" "$cleanup_entry"
 pass "cleanup filters fixtures, uses the registered account, and releases the entry"
 
 next_test
+use_case_home "cleanup-failure-stops-same-run-account"
+: > "$STUB_DESTROY_LOG"
+: > "$STUB_COMMAND_LOG"
+ordered_failure_entry=$(new_entry "account-a" "upstream_exports/downstream")
+ordered_run_dir=$(dirname "$(dirname "$ordered_failure_entry")")
+ordered_later_entry=$(carina_registry_register_entry \
+    "$ordered_run_dir" "account-a" 1 "upstream_exports/upstream" "$TEST_TMP/source.crn")
+ordered_other_account_entry=$(carina_registry_register_entry \
+    "$ordered_run_dir" "account-b" 0 "ec2_vpc/basic.crn" "$TEST_TMP/source.crn")
+ordered_other_run_entry=$(new_entry "account-a" "s3_bucket/basic.crn" 1)
+for ordered_entry in "$ordered_failure_entry" "$ordered_later_entry" \
+    "$ordered_other_account_entry" "$ordered_other_run_entry"; do
+    printf '%s\n' '{"schema_version":1,"state":"present","resources":[{"identity":"kept"}]}' \
+        > "$ordered_entry/.stub-state.json"
+done
+: > "$ordered_failure_entry/.stub-destroy-fail"
+if ordered_failure_output=$(carina_registry_cleanup 2>&1); then
+    fail "cleanup ignored a failure before a dependent entry: $ordered_failure_output"
+else
+    ordered_failure_status=$?
+fi
+[ "$ordered_failure_status" -eq 1 ] || \
+    fail "cleanup returned $ordered_failure_status instead of failure status 1: $ordered_failure_output"
+[ -d "$ordered_failure_entry" ] || fail "cleanup removed the entry whose destroy failed"
+[ -d "$ordered_later_entry" ] || fail "cleanup destroyed a later entry of the failed run and account"
+if grep -Fq "destroy --auto-approve $ordered_later_entry" "$STUB_COMMAND_LOG"; then
+    fail "cleanup invoked destroy for a later entry of the failed run and account"
+fi
+jq -e '.state == "present" and .resources == [{"identity":"kept"}]' \
+    "$ordered_later_entry/.stub-state.json" >/dev/null || \
+    fail "cleanup changed the skipped entry's state"
+[ ! -e "$ordered_other_run_entry" ] || fail "cleanup retained an entry of another run in the same account"
+[ ! -e "$ordered_other_account_entry" ] || fail "cleanup retained an entry of another account in the same run"
+[ "$(cat "$STUB_DESTROY_LOG")" = $'account-b\naccount-a' ] || \
+    fail "cleanup did not destroy only the unaffected entries: $(cat "$STUB_DESTROY_LOG")"
+assert_contains "$ordered_failure_output" \
+    "$ordered_later_entry: skipped (an earlier entry of the same run failed; later entries may depend on it)"
+assert_contains "$ordered_failure_output" \
+    "Cleanup summary: 1 selected entry skipped (exit status 1 because cleanup failures take precedence)"
+pass "cleanup skips later entries of a failed run and account while continuing other runs and accounts"
+
+next_test
 use_case_home "live-run"
 : > "$STUB_DESTROY_LOG"
 live_entry=$(new_live_entry "carina-test-005" "ec2_vpc/live.crn")
