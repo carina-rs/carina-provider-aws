@@ -44,6 +44,8 @@ jobs:
         run: bash acceptance-tests/shell-tests/trusted_local_provider.sh
       - name: Test acceptance state helpers
         run: bash acceptance-tests/shell-tests/state_helpers.sh
+      - name: Test acceptance plan verification helpers
+        run: bash acceptance-tests/shell-tests/plan_verify_helpers.sh
       - name: Test multi-step acceptance runners
         run: bash acceptance-tests/shell-tests/multi_step_runners.sh
       - name: Reject plan-verify outside the shared helper

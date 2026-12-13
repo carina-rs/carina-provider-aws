@@ -81,6 +81,15 @@ if [ "$command_name" = "plan" ] && \
     fi
 fi
 
+if [ "$command_name" = "plan" ] && \
+   [ "${STUB_PLAN_CHANGES_AFTER_APPLY:-0}" = "1" ]; then
+    entry="${@: -1}"
+    if [ -f "$entry/.stub-state.json" ]; then
+        echo "stub plan changes after apply"
+        exit 2
+    fi
+fi
+
 if [ "$command_name" = "init" ] || [ "$command_name" = "validate" ] || \
    [ "$command_name" = "plan" ]; then
     exit 0
@@ -794,6 +803,45 @@ assert_contains "$full_commands" "destroy --auto-approve $full_entry"
 [ "$(cat "$STUB_DESTROY_LOG")" = "carina-test-008" ] || \
     fail "full-cycle entry was destroyed with the wrong account"
 pass "run-tests.sh full registers and releases its entry after stub destroy"
+
+next_test
+use_case_home "run-tests-full-plan-changes"
+: > "$STUB_DESTROY_LOG"
+: > "$STUB_CREDS_LOG"
+: > "$STUB_STATE_LOG"
+: > "$STUB_COMMAND_LOG"
+if full_plan_changes_output=$(
+    STUB_PLAN_CHANGES_AFTER_APPLY=1 \
+        /bin/bash "$RUN_TESTS" --accounts 8-8 full ec2_eip/basic.crn 2>&1
+    ); then
+    fail "run-tests.sh full ignored the injected post-apply plan changes"
+else
+    full_plan_changes_status=$?
+fi
+[ "$full_plan_changes_status" = "1" ] || \
+    fail "full-cycle plan changes returned $full_plan_changes_status instead of 1"
+assert_contains "$full_plan_changes_output" "FAIL (plan-verify) ec2_eip/basic.crn"
+assert_contains "$full_plan_changes_output" "Post-apply plan detected changes"
+assert_contains "$full_plan_changes_output" "stub plan changes after apply"
+assert_contains "$full_plan_changes_output" "Total: 0 passed, 1 failed (of 1)"
+full_plan_changes_entry=$(tail -1 "$STUB_STATE_LOG")
+[ -n "$full_plan_changes_entry" ] || \
+    fail "full-cycle plan changes never state-checked a registry entry"
+case "$full_plan_changes_entry" in
+    "$(carina_registry_runs_root)"/*/carina-test-008/test_0) ;;
+    *) fail "full-cycle plan changes used an unexpected registry entry: $full_plan_changes_entry" ;;
+esac
+[ ! -e "$full_plan_changes_entry" ] || \
+    fail "full-cycle plan changes did not release its registry entry"
+full_plan_changes_commands=$(cat "$STUB_COMMAND_LOG")
+assert_contains "$full_plan_changes_commands" "apply --auto-approve $full_plan_changes_entry"
+assert_contains "$full_plan_changes_commands" "plan --detailed-exitcode $full_plan_changes_entry"
+assert_contains "$full_plan_changes_commands" "destroy --auto-approve $full_plan_changes_entry"
+[ "$(cat "$STUB_DESTROY_LOG")" = "carina-test-008" ] || \
+    fail "full-cycle plan changes did not destroy once with the selected account"
+[ "$(sort -u "$STUB_CREDS_LOG")" = "carina-test-008" ] || \
+    fail "full-cycle plan changes did not consistently use the selected AWS_PROFILE"
+pass "run-tests.sh full counts plan changes as a failure and destroys and releases its entry"
 
 next_test
 use_case_home "missing-meta"
