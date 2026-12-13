@@ -1,13 +1,14 @@
 # upstream_state / exports - upstream directory, step 2
 #
 # Changes the untyped export and adds 'added', which the step-1 state lacks.
+# Queue names are rendered by the test with a per-run suffix.
 
 provider aws {
   region = aws.Region.ap_northeast_1
 }
 
 let dlq = aws.sqs.Queue {
-  queue_name = 'carina-acc-test-upstream-exports-dlq'
+  queue_name = 'carina-acc-test-upstream-exports-dlq-${SUFFIX}'
 
   tags = {
     Environment = 'acceptance-test'

@@ -4,6 +4,7 @@
 # (redrive_policy.dead_letter_target_arn), the untyped export feeds a tag, and
 # `??` selects a default while the upstream state lacks 'added'.
 # UPSTREAM_SOURCE is rendered by the test to the upstream work directory.
+# Queue names are rendered by the test with a per-run suffix.
 
 provider aws {
   region = aws.Region.ap_northeast_1
@@ -14,7 +15,7 @@ let up = upstream_state {
 }
 
 aws.sqs.Queue {
-  queue_name = 'carina-acc-test-upstream-exports-consumer'
+  queue_name = 'carina-acc-test-upstream-exports-consumer-${SUFFIX}'
 
   redrive_policy = {
     dead_letter_target_arn = up.dlq_arn

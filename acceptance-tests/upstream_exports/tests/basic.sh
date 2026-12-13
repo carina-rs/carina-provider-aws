@@ -77,16 +77,23 @@ redact_output() {
     echo "Test: upstream_state / exports"
     echo ""
 
+    # Measured in ap-northeast-1 on 2026-12-13: AWS.SimpleQueueService.QueueDeletedRecently
+    # rejects recreating a queue within 60 seconds of deletion.
+    SUFFIX="$(uuidgen | tr -d - | tr 'A-Z' 'a-z' | head -c 8)"
+    export SUFFIX
+
     # Register downstream first so orphan cleanup visits it before upstream.
     UPSTREAM_ENTRY_NAME="test_$((CARINA_CUSTOM_TEST_INDEX + 1))"
     CONFIG_DIR=$(mktemp -d)
     # shellcheck disable=SC2016
-    UPSTREAM_SOURCE="../$UPSTREAM_ENTRY_NAME" envsubst '${UPSTREAM_SOURCE}' \
+    UPSTREAM_SOURCE="../$UPSTREAM_ENTRY_NAME" envsubst '${UPSTREAM_SOURCE} ${SUFFIX}' \
         < "$SCRIPT_DIR/downstream.crn" > "$CONFIG_DIR/main.crn"
     register_acceptance_work_dir \
         "upstream_exports/downstream" "$CONFIG_DIR/main.crn" DOWN_DIR
+    # shellcheck disable=SC2016
+    envsubst '${SUFFIX}' < "$SCRIPT_DIR/upstream_step2.crn" > "$CONFIG_DIR/main.crn"
     register_acceptance_work_dir \
-        "upstream_exports/upstream" "$SCRIPT_DIR/upstream_step2.crn" UP_DIR
+        "upstream_exports/upstream" "$CONFIG_DIR/main.crn" UP_DIR
     if [ "$(basename "$UP_DIR")" != "$UPSTREAM_ENTRY_NAME" ]; then
         echo "FAIL: expected upstream registry entry $UPSTREAM_ENTRY_NAME, got $(basename "$UP_DIR")" >&2
         exit 1
@@ -116,25 +123,27 @@ redact_output() {
     fi
 
     cd "$UP_DIR"
-    cp "$SCRIPT_DIR/upstream_step1.crn" "$UP_DIR/main.crn"
+    # shellcheck disable=SC2016
+    envsubst '${SUFFIX}' < "$SCRIPT_DIR/upstream_step1.crn" > "$UP_DIR/main.crn"
     prepare_work_dir "$UP_DIR"
     run_step "step1: apply upstream (blue)" "$CARINA_BIN" apply --auto-approve .
     run_plan_verify_step "step1: plan-verify upstream" "$UP_DIR"
 
     # Changing configuration alone must not change the downstream's upstream view.
-    cp "$SCRIPT_DIR/upstream_step2.crn" "$UP_DIR/main.crn"
+    # shellcheck disable=SC2016
+    envsubst '${SUFFIX}' < "$SCRIPT_DIR/upstream_step2.crn" > "$UP_DIR/main.crn"
     prepare_work_dir "$UP_DIR"
 
     cd "$DOWN_DIR"
     run_step "step2: apply downstream (saved blue state)" "$CARINA_BIN" apply --auto-approve .
     run_plan_verify_step "step2: plan-verify downstream" "$DOWN_DIR"
 
-    CONSUMER_PATH='.resources[]
-        | select(.provider == "aws" and .resource_type == "sqs.Queue"
-            and .current.attributes.queue_name == "carina-acc-test-upstream-exports-consumer")'
-    DLQ_PATH='.resources[]
-        | select(.provider == "aws" and .resource_type == "sqs.Queue"
-            and .current.attributes.queue_name == "carina-acc-test-upstream-exports-dlq")'
+    CONSUMER_PATH=".resources[]
+        | select(.provider == \"aws\" and .resource_type == \"sqs.Queue\"
+            and .current.attributes.queue_name == \"carina-acc-test-upstream-exports-consumer-${SUFFIX}\")"
+    DLQ_PATH=".resources[]
+        | select(.provider == \"aws\" and .resource_type == \"sqs.Queue\"
+            and .current.attributes.queue_name == \"carina-acc-test-upstream-exports-dlq-${SUFFIX}\")"
 
     assert_state_value "assert: downstream Stage is blue" \
         "$CONSUMER_PATH | .current.attributes.tags.Stage" "blue" "$DOWN_DIR"
