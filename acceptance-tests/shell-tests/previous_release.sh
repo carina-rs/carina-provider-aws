@@ -17,6 +17,7 @@ export CARINA_REPO="$TEST_TMP/carina" PROVIDER_REPO="$TEST_TMP/provider"
 export BUILD_LOG="$TEST_TMP/build.log" GIT_LOG="$TEST_TMP/git.log" CANDIDATE_LOG="$TEST_TMP/candidate.log"
 export CARINA_BIN="$TEST_TMP/candidate-carina"
 export CARINA_PREVIOUS_TARGET_ROOT="$TEST_TMP/targets"
+export CARINA_PREVIOUS_NO_FETCH=1
 PREBUILT_BIN="$TEST_TMP/previous-carina"
 PREBUILT_WASM="$TEST_TMP/previous.wasm"
 CANDIDATE_WASM="$TEST_TMP/candidate.wasm"
@@ -59,6 +60,16 @@ done
 CARINA_17=$("$REAL_GIT" -C "$CARINA_REPO" rev-parse v0.17.0)
 CARINA_18=$("$REAL_GIT" -C "$CARINA_REPO" rev-parse v0.18.0)
 CARINA_19=$("$REAL_GIT" -C "$CARINA_REPO" rev-parse v0.19.0)
+printf '# v0.20.0-rc.1\n' > "$CARINA_REPO/Cargo.toml"
+fixture_commit "$CARINA_REPO" v0.20.0-rc.1
+"$REAL_GIT" -C "$CARINA_REPO" tag v0.20.0-rc.1
+printf '# main after v0.19.0\n' > "$CARINA_REPO/Cargo.toml"
+fixture_commit "$CARINA_REPO" main
+CARINA_AFTER_19=$("$REAL_GIT" -C "$CARINA_REPO" rev-parse HEAD)
+printf '# future stable release\n' > "$CARINA_REPO/Cargo.toml"
+fixture_commit "$CARINA_REPO" v0.20.0
+"$REAL_GIT" -C "$CARINA_REPO" tag v0.20.0
+export CARINA_17 CARINA_19 CARINA_AFTER_19
 "$REAL_GIT" -C "$PROVIDER_REPO" init -q
 for version in 0.10.0 0.13.0 0.14.0 0.15.0 0.99.0; do
     case "$version" in
@@ -86,14 +97,28 @@ TOML
     fixture_commit "$PROVIDER_REPO" "$version"
     "$REAL_GIT" -C "$PROVIDER_REPO" tag "v$version"
 done
+# These sort ahead of the usable provider tags. None may prevent selection.
+"$REAL_GIT" -C "$PROVIDER_REPO" tag v9.0.0-rc.1 v0.13.0
+"$REAL_GIT" -C "$PROVIDER_REPO" tag v9.1.0-rc.1 v0.99.0
+printf 'invalid TOML [\n' > "$PROVIDER_REPO/Cargo.toml"
+fixture_commit "$PROVIDER_REPO" malformed-manifest
+"$REAL_GIT" -C "$PROVIDER_REPO" tag v10.0.0
+rm "$PROVIDER_REPO/Cargo.toml"
+fixture_commit "$PROVIDER_REPO" missing-manifest
+"$REAL_GIT" -C "$PROVIDER_REPO" tag v11.0.0
+"$REAL_GIT" -C "$PROVIDER_REPO" show v0.99.0:Cargo.toml > "$PROVIDER_REPO/Cargo.toml"
 
 cat > "$CARINA_BIN" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$CANDIDATE_LOG"
 [ "$*" = --version ] || exit 70
-echo "carina ${STUB_CANDIDATE_VERSION:-0.19.0} (fdf01e6 2026-12-13)"
+echo "${STUB_CANDIDATE_OUTPUT:-carina 0.19.0 (${STUB_CANDIDATE_COMMIT:-${CARINA_19:0:12}} 2026-12-13)}"
 STUB
-printf '#!/bin/bash\nexit 71\n' > "$PREBUILT_BIN"
+cat > "$PREBUILT_BIN" <<'STUB'
+#!/bin/bash
+[ "$*" = --version ] || exit 71
+echo "carina ${STUB_PREVIOUS_VERSION:-0.18.0} (fdf01e6 2026-12-13)"
+STUB
 chmod +x "$CARINA_BIN" "$PREBUILT_BIN"
 
 cat > "$TEST_TMP/bin/git" <<'STUB'
@@ -101,6 +126,11 @@ cat > "$TEST_TMP/bin/git" <<'STUB'
 set -euo pipefail
 if [ "${1:-}" = -C ]; then
     case "${3:-}" in
+        fetch)
+            [ "$*" = "-C $2 fetch --tags --quiet origin" ] || exit 69
+            echo "fetch|$2" >> "$GIT_LOG"
+            [ "${STUB_FETCH_FAIL_REPO:-}" != "$2" ]
+            exit ;;
         worktree)
             [ "$#" -eq 7 ] && [ "$4" = add ] && [ "$5" = --detach ] || exit 72
             printf 'worktree|%s|%s|%s\n' "$2" "$6" "$7" >> "$GIT_LOG"
@@ -113,8 +143,11 @@ if [ "${1:-}" = -C ]; then
             exit 0 ;;
         rev-parse)
             if [ -f "$2/.stub-head" ]; then
-                [ "$*" = "-C $2 rev-parse HEAD" ] || exit 74
-                cat "$2/.stub-head"
+                case "$4" in
+                    HEAD) cat "$2/.stub-head" ;;
+                    --show-toplevel) echo "$2" ;;
+                    *) exit 74 ;;
+                esac
                 exit 0
             fi ;;
     esac
@@ -149,7 +182,9 @@ export PATH="$TEST_TMP/bin:$PATH"
 reset_case() {
     unset CARINA_PREVIOUS_TAG CARINA_PREVIOUS_PROVIDER_TAG CARINA_PREVIOUS_CARINA_TAG
     unset CARINA_PREVIOUS_BIN CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_PROVIDER_VERSION
-    unset STUB_HEAVY_FAIL STUB_CARGO_FAIL STUB_CANDIDATE_VERSION
+    unset STUB_HEAVY_FAIL STUB_CARGO_FAIL STUB_CANDIDATE_COMMIT STUB_CANDIDATE_OUTPUT
+    unset STUB_PREVIOUS_VERSION STUB_FETCH_FAIL_REPO
+    export CARINA_PREVIOUS_NO_FETCH=1
     : > "$BUILD_LOG"
     : > "$GIT_LOG"
     : > "$CANDIDATE_LOG"
@@ -173,7 +208,7 @@ prepare() { carina_previous_release_prepare "$PROVIDER_REPO" carina-provider-aws
     CARINA_PREVIOUS_RELEASE=1
     carina_previous_release_enabled || fail "mode not enabled by 1"
     prepare > "$TEST_TMP/selection"
-    assert_equal "previous stable tag, rc/equal tag ignored" v0.18.0 "$CARINA_PREVIOUS_CARINA_TAG"
+    assert_equal "candidate exactly at v0.19.0 excludes its own tag and non-ancestor tags" v0.18.0 "$CARINA_PREVIOUS_CARINA_TAG"
     assert_equal "provider selected by pin, not newest tag" v0.13.0 "$CARINA_PREVIOUS_PROVIDER_TAG"
     assert_equal "provider root version" 0.13.0 "$CARINA_PREVIOUS_PROVIDER_VERSION"
     assert_equal "prebuilt carina" "$PREBUILT_BIN" "$CARINA_PREVIOUS_BIN"
@@ -184,11 +219,45 @@ prepare() { carina_previous_release_prepare "$PROVIDER_REPO" carina-provider-aws
         "$(bash -c 'echo "$CARINA_PREVIOUS_BIN|$CARINA_PREVIOUS_PROVIDER_WASM|$CARINA_PREVIOUS_PROVIDER_VERSION|$CARINA_PREVIOUS_CARINA_TAG|$CARINA_PREVIOUS_PROVIDER_TAG"')"
     assert_no_build
 )
-echo "PASS: opt-in flag, previous stable tag, matching provider pin, exported prebuilt overrides"
+echo "PASS: candidate at v0.19.0 selects v0.18.0, matching stable provider pin and prebuilt overrides"
+
+(
+    prebuilt_case
+    export STUB_CANDIDATE_COMMIT="${CARINA_AFTER_19:0:12}" STUB_PREVIOUS_VERSION=0.19.0
+    prepare >/dev/null
+    assert_equal "post-release main reporting 0.19.0 includes v0.19.0" v0.19.0 "$CARINA_PREVIOUS_CARINA_TAG"
+    assert_equal "rc and invalid provider tags skipped" v0.99.0 "$CARINA_PREVIOUS_PROVIDER_TAG"
+    assert_no_build
+)
+echo "PASS: candidate after v0.19.0 selects v0.19.0, ignoring carina/provider rc and invalid manifests"
+
+(
+    prebuilt_case
+    unset CARINA_PREVIOUS_NO_FETCH
+    prepare >/dev/null
+    assert_equal "both repositories fetched before selection" "$(printf 'fetch|%s\n' "$CARINA_REPO" "$PROVIDER_REPO")" "$(cat "$GIT_LOG")"
+    [ ! -s "$BUILD_LOG" ] || fail "prebuilt case built after fetching"
+    prebuilt_case
+    CARINA_PREVIOUS_NO_FETCH=0
+    prepare >/dev/null
+    assert_equal "only explicit 1 skips fetch" 2 "$(wc -l < "$GIT_LOG" | tr -d ' ')"
+)
+for fetch_repository in "$CARINA_REPO" "$PROVIDER_REPO"; do
+    (
+        prebuilt_case
+        unset CARINA_PREVIOUS_NO_FETCH
+        export STUB_FETCH_FAIL_REPO="$fetch_repository"
+        assert_fails "previous release tag fetch failed: $fetch_repository" prepare
+        [ ! -s "$CANDIDATE_LOG" ] && [ ! -s "$BUILD_LOG" ] || fail "continued selection or build after failed fetch"
+    )
+done
+echo "PASS: tag fetches are required for both repositories and either fetch failure is fatal"
 
 (
     prebuilt_case
     CARINA_PREVIOUS_TAG=v0.17.0
+    export STUB_PREVIOUS_VERSION=0.17.0
+    export STUB_CANDIDATE_OUTPUT='unparseable candidate override is bypassed'
     prepare >/dev/null
     assert_equal "explicit carina tag" v0.17.0 "$CARINA_PREVIOUS_CARINA_TAG"
     assert_equal "full SHA pin" v0.10.0 "$CARINA_PREVIOUS_PROVIDER_TAG"
@@ -202,19 +271,41 @@ echo "PASS: explicit tags and full commit pins"
 
 (
     prebuilt_case
-    export STUB_CANDIDATE_VERSION=0.17.0
-    assert_fails 'no previous stable carina tag below 0.17.0' prepare
-    unset STUB_CANDIDATE_VERSION
+    export STUB_CANDIDATE_COMMIT="$CARINA_17"
+    assert_fails 'no previous stable carina tag before candidate commit' prepare
+    export STUB_CANDIDATE_OUTPUT='carina 0.19.0'
+    assert_fails 'cannot parse candidate carina commit hash' prepare
+    export STUB_CANDIDATE_OUTPUT='carina 0.19.0 (not-a-hash 2026-12-13)'
+    assert_fails 'cannot parse candidate carina commit hash' prepare
+    unset STUB_CANDIDATE_OUTPUT
+    export STUB_CANDIDATE_COMMIT=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+    assert_fails 'candidate carina commit not found' prepare
+    unset STUB_CANDIDATE_COMMIT
     CARINA_PREVIOUS_TAG=v0.19.0-rc.1
+    export STUB_PREVIOUS_VERSION=0.19.0-rc.1
     assert_fails 'no provider tag' prepare
     CARINA_PREVIOUS_TAG=v0.16.0
     assert_fails 'previous carina tag not found: v0.16.0' prepare
     export CARINA_PREVIOUS_TAG=v0.18.0
+    unset STUB_PREVIOUS_VERSION
     CARINA_PREVIOUS_PROVIDER_TAG=v9.99.0
     assert_fails v9.99.0 prepare
     assert_no_build
 )
-echo "PASS: no lower tag, no matching provider pin, and missing explicit tags fail"
+echo "PASS: no ancestor, absent/malformed/unknown candidate hash, missing provider pin and explicit tags fail"
+
+(
+    prebuilt_case
+    export STUB_PREVIOUS_VERSION=0.19.0
+    assert_fails 'CARINA_PREVIOUS_BIN version does not match selected tag v0.18.0' prepare
+    export STUB_PREVIOUS_VERSION=0.18.0-rc.1
+    assert_fails 'CARINA_PREVIOUS_BIN version does not match selected tag v0.18.0' prepare
+    CARINA_PREVIOUS_TAG=v0.17.0
+    export STUB_PREVIOUS_VERSION=0.18.0
+    assert_fails 'CARINA_PREVIOUS_BIN version does not match selected tag v0.17.0' prepare
+    assert_no_build
+)
+echo "PASS: prebuilt carina must report the selected version, including explicit tags"
 
 (
     prebuilt_case
@@ -291,6 +382,41 @@ echo "PASS: linked provider worktree uses main repository worktree and target pa
     [ ! -e "$CARINA_REPO/.worktrees" ] || fail "created a worktree inside the linked carina worktree"
 )
 echo "PASS: linked carina worktree uses main repository worktree and target paths"
+
+(
+    reset_case
+    # Simulate discovery of a helper that has disappeared or lost execute access.
+    command() {
+        if [ "$*" = '-v heavy-slot' ]; then
+            printf '%s\n' "$TEST_TMP/unusable-heavy-slot"
+        else
+            builtin command "$@"
+        fi
+    }
+    for helper_state in missing not-executable; do
+        if [ "$helper_state" = not-executable ]; then
+            touch "$TEST_TMP/unusable-heavy-slot"
+        fi
+        assert_fails 'previous release builds require an executable heavy-slot' \
+            _carina_previous_release_build "$CARINA_REPO" v0.18.0 "$CARINA_REPO" \
+            release/carina unused_bin build --release -p carina-cli
+        [ ! -s "$BUILD_LOG" ] || fail "unusable heavy-slot allowed a cargo fallback"
+    done
+)
+echo "PASS: missing or non-executable heavy-slot fails before invoking cargo"
+
+(
+    reset_case
+    worktree_path="$CARINA_REPO/.worktrees/prev-release-v0.20.0"
+    mkdir -p "$worktree_path"
+    assert_equal "ordinary subdirectory inherits matching repository HEAD" \
+        "$("$REAL_GIT" -C "$CARINA_REPO" rev-parse v0.20.0)" \
+        "$("$REAL_GIT" -C "$worktree_path" rev-parse HEAD)"
+    assert_fails 'previous release path is not its own worktree' \
+        _carina_previous_release_worktree "$CARINA_REPO" v0.20.0 selected_worktree
+    assert_no_build
+)
+echo "PASS: an existing directory with a matching inherited HEAD is rejected as a worktree"
 
 (
     reset_case
@@ -412,8 +538,17 @@ CRN
     carina_use_provider_build "$TEST_TMP/configs" "$CANDIDATE_WASM" 0.99.0
     grep -Fx "  source = \"file://$CANDIDATE_WASM\"" "$TEST_TMP/configs/main.crn" >/dev/null || fail "candidate source not restored"
     grep -Fx '  version = "0.99.0"' "$TEST_TMP/configs/main.crn" >/dev/null || fail "candidate version not restored"
+
+    mkdir -p "$TEST_TMP/no-provider" "$TEST_TMP/empty-configs"
+    cp "$TEST_TMP/original.crn" "$TEST_TMP/no-provider/main.crn"
+    assert_fails 'no injected source/version lines found for provider aws' \
+        carina_use_provider_build "$TEST_TMP/no-provider" "$PREBUILT_WASM" 0.13.0
+    assert_fails 'no injected source/version lines found for provider aws' \
+        carina_use_provider_build "$TEST_TMP/empty-configs" "$PREBUILT_WASM" 0.13.0
+    assert_fails 'no injected source/version lines found for provider missing' \
+        carina_use_provider_build "$TEST_TMP/configs" "$PREBUILT_WASM" 0.13.0 missing
 )
-echo "PASS: previous provider trust, path validation, scoped recursive rewrite, idempotence and candidate restore"
+echo "PASS: previous provider trust, scoped recursive rewrite, idempotence, restore and zero-match errors"
 
 (
     mkdir -p "$TEST_TMP/state/nested"
@@ -490,7 +625,10 @@ grep -Fx "  version = \"$version\"" main.crn >/dev/null || exit 83
 echo "$release:$*" >> "$RUNNER_LOG"
 case "$1" in
     init)
-        [ "$release:$RUNNER_SCENARIO" != candidate:init_failure ] ;;
+        case "$release:$RUNNER_SCENARIO" in
+            candidate:init_failure|candidate:exit_handoff_failure|candidate:signal_handoff_failure) exit 1 ;;
+        esac
+        echo "$release" > .initialized-release ;;
     apply)
         [ "$release:$RUNNER_SCENARIO" != previous:apply_failure ] || exit 1
         applies=0
@@ -510,7 +648,12 @@ case "$1" in
             echo '1 to replace'
             exit 2
         fi ;;
-    destroy) [ "$release" = candidate ] || exit 87 ;;
+    destroy)
+        expected_release=candidate
+        case "$RUNNER_SCENARIO" in
+            init_failure|exit_handoff_failure|signal_handoff_failure) expected_release=previous ;;
+        esac
+        [ "$release" = "$expected_release" ] && [ "$(cat .initialized-release)" = "$release" ] || exit 87 ;;
     *) exit 88 ;;
 esac
 STUB
@@ -522,7 +665,8 @@ for RUNNER_SUITE in in_place_update create_before_destroy; do
     awk '/^echo ".* multi-step acceptance tests \(AWS\)"$/ { exit } { print }' \
         "$SCRIPT_DIR/../$RUNNER_SUITE/run.sh" > "$RUNNER_ROOT/$RUNNER_SUITE/run.sh"
     cat >> "$RUNNER_ROOT/$RUNNER_SUITE/run.sh" <<'STUB'
-if [ "$RUNNER_SCENARIO" = exit_cleanup ] || [ "$RUNNER_SCENARIO" = signal_cleanup ]; then
+if [ "$RUNNER_SCENARIO" = exit_cleanup ] || [ "$RUNNER_SCENARIO" = signal_cleanup ] ||
+   [ "$RUNNER_SCENARIO" = exit_handoff_failure ] || [ "$RUNNER_SCENARIO" = signal_handoff_failure ]; then
     ACTIVE_WORK_DIR="$RUNNER_CASE/work"
     ACTIVE_STEP1="$SCRIPT_DIR/step1.crn"
     ACTIVE_STEP2="$SCRIPT_DIR/step2.crn"
@@ -531,8 +675,15 @@ if [ "$RUNNER_SCENARIO" = exit_cleanup ] || [ "$RUNNER_SCENARIO" = signal_cleanu
     cp "$injected_dir/main.crn" "$ACTIVE_WORK_DIR/main.crn"
     rm -rf "$injected_dir"
     carina_use_provider_build "$ACTIVE_WORK_DIR" "$CARINA_PREVIOUS_PROVIDER_WASM" "$CARINA_PREVIOUS_PROVIDER_VERSION"
-    if [ "$RUNNER_SCENARIO" = signal_cleanup ]; then
-        signal_cleanup
+    if [[ "$RUNNER_SCENARIO" == *_handoff_failure ]]; then
+        ACTIVE_PREVIOUS_RELEASE=1
+        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_PREVIOUS_BIN" init .)
+        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_PREVIOUS_BIN" apply --auto-approve .)
+        carina_use_provider_build "$ACTIVE_WORK_DIR" "$_TEST_AWS_WASM" "$PROVIDER_VERSION"
+        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" init .) || true
+    fi
+    if [[ "$RUNNER_SCENARIO" == signal_* ]]; then
+        kill -TERM "$$"
     fi
     exit 1
 fi
@@ -541,7 +692,7 @@ run_test fixture "$SCRIPT_DIR/step1.crn" "$SCRIPT_DIR/step2.crn" "Stub release h
 STUB
     printf 'provider aws {\n}\n' > "$RUNNER_ROOT/$RUNNER_SUITE/step1.crn"
     cp "$RUNNER_ROOT/$RUNNER_SUITE/step1.crn" "$RUNNER_ROOT/$RUNNER_SUITE/step2.crn"
-    for RUNNER_SCENARIO in success apply_failure init_failure plan_diff prepare_failure filtered exit_cleanup signal_cleanup; do
+    for RUNNER_SCENARIO in success apply_failure init_failure plan_diff prepare_failure filtered exit_cleanup signal_cleanup exit_handoff_failure signal_handoff_failure; do
         export RUNNER_SCENARIO RUNNER_CASE="$RUNNER_ROOT/$RUNNER_SUITE/$RUNNER_SCENARIO"
         export RUNNER_LOG="$RUNNER_CASE/commands"
         mkdir -p "$RUNNER_CASE"
@@ -591,6 +742,24 @@ STUB
         expected_start=$'prepare\nprevious:init .\nprevious:apply --auto-approve .\ncandidate:init .'
         assert_equal "$RUNNER_SUITE previous apply and candidate re-init order" "$expected_start" \
             "$(head -4 "$RUNNER_LOG")"
+        if [ "$RUNNER_SCENARIO" = init_failure ] || [[ "$RUNNER_SCENARIO" == *_handoff_failure ]]; then
+            assert_equal "$RUNNER_SUITE re-initializes previous provider before cleanup" 'previous:init .' \
+                "$(sed -n '5p' "$RUNNER_LOG")"
+            expected_destroys=2
+            if [ "$RUNNER_SUITE" = in_place_update ] && [ "$RUNNER_SCENARIO" != exit_handoff_failure ]; then
+                expected_destroys=4
+            fi
+            assert_equal "$RUNNER_SUITE previous release destroys after failed candidate init" "$expected_destroys" \
+                "$(grep -c '^previous:destroy --auto-approve .$' "$RUNNER_LOG")"
+            if grep -q '^candidate:destroy' "$RUNNER_LOG"; then fail "failed handoff used candidate cleanup"; fi
+            if [ "$RUNNER_SCENARIO" = init_failure ]; then
+                assert_equal "$RUNNER_SUITE registry released" release "$(tail -1 "$RUNNER_LOG")"
+            elif grep -q '^release$' "$RUNNER_LOG"; then
+                fail "interrupted cleanup released registry entry"
+            fi
+            echo "PASS: $RUNNER_SUITE previous-release $RUNNER_SCENARIO restores previous binary and provider for cleanup"
+            continue
+        fi
         assert_contains "$RUNNER_SUITE candidate cleanup" "$commands" 'candidate:destroy --auto-approve .'
         if grep -Eq '^previous:(plan|destroy)' "$RUNNER_LOG"; then fail "previous release used beyond step 1"; fi
         assert_equal "$RUNNER_SUITE registry released" release "$(tail -1 "$RUNNER_LOG")"

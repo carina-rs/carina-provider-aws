@@ -33,6 +33,10 @@ _carina_previous_release_worktree() {
         return 1
     }
     if [ -e "$worktree_path" ] || [ -L "$worktree_path" ]; then
+        if [ "$(git -C "$worktree_path" rev-parse --show-toplevel 2>/dev/null)" != "$worktree_path" ]; then
+            echo "ERROR: previous release path is not its own worktree: $worktree_path" >&2
+            return 1
+        fi
         actual_commit=$(git -C "$worktree_path" rev-parse HEAD) || return 1
         if [ "$actual_commit" != "$expected_commit" ]; then
             echo "ERROR: previous release worktree has the wrong HEAD: $worktree_path (expected $expected_commit, got $actual_commit)" >&2
@@ -63,16 +67,16 @@ _carina_previous_release_build() {
     if [ ! -f "$built_file" ]; then
         if command -v heavy-slot >/dev/null 2>&1; then
             heavy_slot=$(command -v heavy-slot)
-        elif [ -x "${HOME:-}/.local/bin/heavy-slot" ]; then
-            heavy_slot="$HOME/.local/bin/heavy-slot"
+        else
+            heavy_slot="${HOME:-}/.local/bin/heavy-slot"
+        fi
+        if [ ! -x "$heavy_slot" ]; then
+            echo "ERROR: previous release builds require an executable heavy-slot: $heavy_slot" >&2
+            return 1
         fi
         if ! (
             cd "$worktree_path" || exit 1
-            if [ -n "$heavy_slot" ]; then
-                CARGO_TARGET_DIR="$target_dir" "$heavy_slot" cargo "$@"
-            else
-                CARGO_TARGET_DIR="$target_dir" cargo "$@"
-            fi
+            CARGO_TARGET_DIR="$target_dir" "$heavy_slot" cargo "$@"
         ); then
             echo "ERROR: previous release build failed: $repository $tag" >&2
             return 1
@@ -97,14 +101,15 @@ _carina_previous_release_file() {
     printf -v "$output_variable" '%s' "$file_dir/$(basename "$configured_file")"
 }
 
-# Resolve only local tags. Python 3.11+ supplies the standard-library TOML parser.
+# Refresh tags before selection unless explicitly disabled for offline tests.
+# Python 3.11+ supplies the standard-library TOML parser.
 # Args: provider_repository provider_crate
 carina_previous_release_prepare() {
     if [ "$#" -ne 2 ]; then
         echo "ERROR: carina_previous_release_prepare expects provider_repository and provider_crate" >&2
         return 2
     fi
-    local provider_repository carina_repository provider_crate="$2"
+    local provider_repository carina_repository repository provider_crate="$2"
     local candidate_version="" metadata carina_tag provider_tag provider_version
     local carina_worktree provider_worktree
     local previous_bin="${CARINA_PREVIOUS_BIN:-}" previous_wasm="${CARINA_PREVIOUS_PROVIDER_WASM:-}"
@@ -121,6 +126,14 @@ carina_previous_release_prepare() {
         _carina_previous_release_file "$previous_wasm" readable previous_wasm CARINA_PREVIOUS_PROVIDER_WASM || return 1
         wasm_origin="prebuilt override"
     fi
+    if [ "${CARINA_PREVIOUS_NO_FETCH:-}" != 1 ]; then
+        for repository in "$carina_repository" "$provider_repository"; do
+            git -C "$repository" fetch --tags --quiet origin || {
+                echo "ERROR: previous release tag fetch failed: $repository" >&2
+                return 1
+            }
+        done
+    fi
     if [ -z "${CARINA_PREVIOUS_TAG:-}" ]; then
         candidate_version=$("$CARINA_BIN" --version) || {
             echo "ERROR: cannot read candidate carina version from $CARINA_BIN" >&2
@@ -129,7 +142,7 @@ carina_previous_release_prepare() {
     fi
 
     metadata=$(python3 - "$carina_repository" "$provider_repository" "$candidate_version" \
-        "${CARINA_PREVIOUS_TAG:-}" "${CARINA_PREVIOUS_PROVIDER_TAG:-}" <<'PY'
+        "${CARINA_PREVIOUS_TAG:-}" "${CARINA_PREVIOUS_PROVIDER_TAG:-}" "$previous_bin" <<'PY'
 import re
 import subprocess
 import sys
@@ -138,7 +151,7 @@ try:
 except ImportError:
     sys.exit("ERROR: previous release selection requires Python 3.11+ (tomllib)")
 
-carina_repo, provider_repo, candidate, carina_tag, provider_tag = sys.argv[1:]
+carina_repo, provider_repo, candidate, carina_tag, provider_tag, previous_bin = sys.argv[1:]
 
 def git(repo, *args):
     return subprocess.check_output(["git", "-C", repo, *args], text=True, stderr=subprocess.PIPE).strip()
@@ -159,28 +172,51 @@ def pins_carina(data, commit):
 
 try:
     if not carina_tag:
-        match = re.match(r"^carina\s+(\d+)\.(\d+)\.(\d+)(?:[-+][^\s]+)?(?:\s|$)", candidate)
+        match = re.fullmatch(r"carina\s+\S+\s+\(([0-9a-fA-F]+)(?:\s+[^)]*)?\)", candidate)
         if not match:
-            raise ValueError(f"cannot parse candidate carina version: {candidate!r}")
-        candidate_version = tuple(map(int, match.groups()))
+            raise ValueError(f"cannot parse candidate carina commit hash: {candidate!r}")
+        try:
+            candidate_commit = git(carina_repo, "rev-parse", "--verify", f"{match[1]}^{{commit}}")
+        except subprocess.CalledProcessError:
+            raise ValueError(f"candidate carina commit not found in {carina_repo}: {match[1]}") from None
         releases = []
         for tag in git(carina_repo, "tag", "--list").splitlines():
             match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
-            if match and tuple(map(int, match.groups())) < candidate_version:
-                releases.append((tuple(map(int, match.groups())), tag))
+            if not match:
+                continue
+            tag_commit = git(carina_repo, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+            if tag_commit == candidate_commit:
+                continue
+            try:
+                git(carina_repo, "merge-base", "--is-ancestor", tag_commit, candidate_commit)
+            except subprocess.CalledProcessError as error:
+                if error.returncode == 1:
+                    continue
+                raise
+            releases.append((tuple(map(int, match.groups())), tag))
         if not releases:
-            raise ValueError(f"no previous stable carina tag below {'.'.join(map(str, candidate_version))} in {carina_repo}")
+            raise ValueError(f"no previous stable carina tag before candidate commit {candidate_commit} in {carina_repo}")
         carina_tag = max(releases)[1]
     try:
         commit = git(carina_repo, "rev-parse", "--verify", f"refs/tags/{carina_tag}^{{commit}}")
     except subprocess.CalledProcessError:
         raise ValueError(f"previous carina tag not found: {carina_tag}") from None
+    if previous_bin:
+        reported = subprocess.check_output([previous_bin, "--version"], text=True, stderr=subprocess.PIPE).strip()
+        match = re.match(r"^carina\s+(\S+)(?:\s|$)", reported)
+        if not match or match[1] != carina_tag.removeprefix("v"):
+            raise ValueError(f"CARINA_PREVIOUS_BIN version does not match selected tag {carina_tag}: {reported!r}")
     if provider_tag:
         # An explicit provider tag is an experimental override of pin resolution.
         data = manifest(provider_tag)
     else:
         for tag in git(provider_repo, "tag", "--list", "--sort=-version:refname").splitlines():
-            data = manifest(tag)
+            if "-" in tag:
+                continue
+            try:
+                data = manifest(tag)
+            except (ValueError, subprocess.CalledProcessError):
+                continue
             if pins_carina(data, commit):
                 provider_tag = tag
                 break
@@ -243,13 +279,17 @@ work_dir, wasm, version, provider = sys.argv[1:]
 pattern = re.compile(r'(^provider ' + re.escape(provider) + r' \{\n)'
                      r'  source = "file://[^"\n]*"\n  version = "[^"\n]*"', re.MULTILINE)
 try:
+    replacements = 0
     for path in Path(work_dir).rglob("*.crn"):
         original = path.read_text()
-        updated = pattern.sub(lambda match: match[1] + "  source = " + json.dumps("file://" + wasm)
-                              + "\n  version = " + json.dumps(version), original)
+        updated, count = pattern.subn(lambda match: match[1] + "  source = " + json.dumps("file://" + wasm)
+                                     + "\n  version = " + json.dumps(version), original)
+        replacements += count
         if updated != original:
             path.write_text(updated)
-except (OSError, UnicodeError) as error:
+    if not replacements:
+        raise ValueError(f"no injected source/version lines found for provider {provider} in {work_dir}")
+except (OSError, UnicodeError, ValueError) as error:
     print(f"ERROR: cannot switch provider build: {error}", file=sys.stderr)
     sys.exit(1)
 PY
