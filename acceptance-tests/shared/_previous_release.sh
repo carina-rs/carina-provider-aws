@@ -110,7 +110,7 @@ carina_previous_release_prepare() {
         return 2
     fi
     local provider_repository carina_repository repository provider_crate="$2"
-    local candidate_version="" metadata carina_tag provider_tag provider_version
+    local candidate_version="" metadata carina_tag provider_tag provider_version provider_details
     local carina_worktree provider_worktree
     local previous_bin="${CARINA_PREVIOUS_BIN:-}" previous_wasm="${CARINA_PREVIOUS_PROVIDER_WASM:-}"
     local bin_origin="local build" wasm_origin="local build"
@@ -159,7 +159,7 @@ def git(repo, *args):
 def manifest(tag):
     return tomllib.loads(git(provider_repo, "show", f"refs/tags/{tag}:Cargo.toml"))
 
-def pins_carina(data, commit):
+def pinned_commit(data):
     pins = []
     for dependencies in (data.get("workspace", {}).get("dependencies", {}),
                          data.get("dependencies", {}), data.get("dev-dependencies", {}),
@@ -167,8 +167,39 @@ def pins_carina(data, commit):
         for dependency in dependencies.values():
             if isinstance(dependency, dict) and re.search(r"[/:]carina-rs/carina(?:\.git)?/?$", dependency.get("git", "")):
                 pins.append(dependency.get("rev", ""))
-    return bool(pins) and all(isinstance(pin, str) and re.fullmatch(r"[0-9a-fA-F]+", pin)
-                              and commit.startswith(pin.lower()) for pin in pins)
+    if not pins or not all(isinstance(pin, str) and re.fullmatch(r"[0-9a-fA-F]+", pin)
+                           and pin.lower() == pins[0].lower() for pin in pins):
+        raise ValueError("no pin (missing, non-hex or inconsistent carina revs)")
+    try:
+        return git(carina_repo, "rev-parse", "--verify", f"{pins[0]}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise ValueError(f"pin not found: {pins[0]}") from None
+
+def protocol_source(commit):
+    return git(carina_repo, "show", f"{commit}:carina-provider-protocol/src/lib.rs")
+
+def protocol_constant(source, name, maximum=None):
+    match = re.search(r"(?m)^\s*pub\s+const\s+" + name + r"\s*:\s*u32\s*=\s*([^;]+);", source)
+    if match:
+        value = match[1].strip()
+        if maximum is not None and value == "PROTOCOL_VERSION":
+            return maximum
+        literal = re.fullmatch(r"(0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*)(?:u32)?", value)
+        if literal:
+            digits = literal[1].replace("_", "")
+            return int(digits, 0 if digits.startswith(("0x", "0o", "0b")) else 10)
+    raise ValueError(f"unparsable {name}")
+
+def protocol_range(commit):
+    try:
+        source = protocol_source(commit)
+        maximum = protocol_constant(source, "PROTOCOL_VERSION")
+        minimum = protocol_constant(source, "MIN_SUPPORTED_PROTOCOL_VERSION", maximum)
+        if minimum > maximum:
+            raise ValueError(f"invalid protocol range {minimum}..{maximum}")
+        return minimum, maximum
+    except (ValueError, subprocess.CalledProcessError) as error:
+        raise ValueError(f"cannot read accepted protocol range for carina {carina_tag} ({commit}): {error}") from None
 
 try:
     if not carina_tag:
@@ -207,26 +238,57 @@ try:
         match = re.match(r"^carina\s+(\S+)(?:\s|$)", reported)
         if not match or match[1] != carina_tag.removeprefix("v"):
             raise ValueError(f"CARINA_PREVIOUS_BIN version does not match selected tag {carina_tag}: {reported!r}")
+    details = ""
     if provider_tag:
         # An explicit provider tag is an experimental override of pin resolution.
         data = manifest(provider_tag)
+        try:
+            pin = pinned_commit(data)
+            protocol = protocol_constant(protocol_source(pin), "PROTOCOL_VERSION")
+            minimum, maximum = protocol_range(commit)
+        except (ValueError, subprocess.CalledProcessError):
+            pass
+        else:
+            details = (f"Previous provider {provider_tag} pins carina {pin[:9]} (protocol {protocol}; "
+                       f"carina {carina_tag} accepts {minimum}..{maximum})")
     else:
+        minimum, maximum = protocol_range(commit)
+        skipped = []
         for tag in git(provider_repo, "tag", "--list", "--sort=-version:refname").splitlines():
             if "-" in tag:
                 continue
             try:
-                data = manifest(tag)
-            except (ValueError, subprocess.CalledProcessError):
+                try:
+                    data = manifest(tag)
+                except (ValueError, subprocess.CalledProcessError):
+                    raise ValueError("unparsable root Cargo.toml") from None
+                pin = pinned_commit(data)
+                try:
+                    git(carina_repo, "merge-base", "--is-ancestor", pin, commit)
+                except subprocess.CalledProcessError as error:
+                    if error.returncode == 1:
+                        raise ValueError(f"pin not ancestor: {pin}") from None
+                    raise
+                try:
+                    protocol = protocol_constant(protocol_source(pin), "PROTOCOL_VERSION")
+                except (ValueError, subprocess.CalledProcessError):
+                    raise ValueError(f"unparsable protocol at carina {pin}") from None
+                if not minimum <= protocol <= maximum:
+                    raise ValueError(f"protocol {protocol} outside range {minimum}..{maximum}")
+            except ValueError as error:
+                skipped.append(f"  {tag}: {error}")
                 continue
-            if pins_carina(data, commit):
-                provider_tag = tag
-                break
+            provider_tag = tag
+            details = (f"Previous provider {provider_tag} pins carina {pin[:9]} (protocol {protocol}; "
+                       f"carina {carina_tag} accepts {minimum}..{maximum})")
+            break
         else:
-            raise ValueError(f"no provider tag in {provider_repo} pins carina {carina_tag} ({commit})")
+            raise ValueError(f"no compatible provider tag in {provider_repo} for carina {carina_tag} ({commit}); "
+                             f"accepted protocol range {minimum}..{maximum}:\n" + "\n".join(skipped))
     version = data.get("workspace", {}).get("package", {}).get("version") or data.get("package", {}).get("version")
     if not isinstance(version, str) or not version:
         raise ValueError(f"provider tag {provider_tag} has no root Cargo.toml package version")
-    print(carina_tag, provider_tag, version, sep="\n")
+    print(carina_tag, provider_tag, version, details, sep="\n")
 except (OSError, ValueError, subprocess.CalledProcessError) as error:
     print(f"ERROR: previous release selection failed: {error}", file=sys.stderr)
     sys.exit(1)
@@ -236,6 +298,7 @@ PY
         IFS= read -r carina_tag
         IFS= read -r provider_tag
         IFS= read -r provider_version
+        IFS= read -r provider_details || provider_details=""
     } <<< "$metadata"
 
     if [ -z "$previous_bin" ]; then
@@ -264,6 +327,9 @@ PY
         export_local_provider_trust || return 1
     fi
     echo "Previous release: carina $carina_tag ($bin_origin), provider $provider_tag ($wasm_origin)"
+    if [ -n "$provider_details" ]; then
+        printf '%s\n' "$provider_details"
+    fi
 }
 
 # Replace only the adjacent source/version lines inserted at the start of the
