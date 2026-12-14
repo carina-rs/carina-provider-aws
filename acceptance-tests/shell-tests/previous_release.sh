@@ -83,6 +83,9 @@ CARINA_PROTOCOL_27=$("$REAL_GIT" -C "$CARINA_REPO" rev-parse HEAD)
 fixture_protocol 28 27
 fixture_commit "$CARINA_REPO" literal-minimum
 "$REAL_GIT" -C "$CARINA_REPO" tag v0.19.1
+fixture_protocol 28 'PROTOCOL_VERSION - 1'
+fixture_commit "$CARINA_REPO" expression-minimum
+"$REAL_GIT" -C "$CARINA_REPO" tag v0.19.2
 printf '# future stable release\n' > "$CARINA_REPO/Cargo.toml"
 fixture_protocol 29
 fixture_commit "$CARINA_REPO" v0.20.0
@@ -279,6 +282,35 @@ echo "PASS: protocol-29 candidate selects v0.19.0 and provider v0.13.0 at protoc
 
 (
     prebuilt_case
+    PROVIDER_REPO="$TEST_TMP/provider-missing-pin"
+    mkdir -p "$PROVIDER_REPO"
+    "$REAL_GIT" -C "$PROVIDER_REPO" init -q
+    missing_pin=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+    for version in 0.13.0 0.14.0; do
+        pin="$CARINA_18"
+        [ "$version" != 0.14.0 ] || pin="$missing_pin"
+        cat > "$PROVIDER_REPO/Cargo.toml" <<TOML
+[workspace.package]
+version = "$version"
+[workspace.dependencies]
+carina-core = { git = "https://github.com/carina-rs/carina", rev = "$pin" }
+carina-plugin-sdk = { git = "https://github.com/carina-rs/carina", rev = "$pin" }
+TOML
+        fixture_commit "$PROVIDER_REPO" "$version"
+        "$REAL_GIT" -C "$PROVIDER_REPO" tag "v$version"
+    done
+    prepare >/dev/null
+    assert_equal "missing pin skips newer provider" v0.13.0 "$CARINA_PREVIOUS_PROVIDER_TAG"
+    assert_no_build
+    "$REAL_GIT" -C "$PROVIDER_REPO" tag -d v0.13.0 >/dev/null
+    prebuilt_case
+    assert_fails "v0.14.0: pin not found: $missing_pin" prepare
+    assert_no_build
+)
+echo "PASS: missing carina pin skips the newer provider and is reported when no compatible tag remains"
+
+(
+    prebuilt_case
     CARINA_PREVIOUS_TAG=v0.20.0
     export STUB_PREVIOUS_VERSION=0.20.0
     output=$(prepare 2>&1) && fail "unexpected compatible provider"
@@ -309,6 +341,22 @@ echo "PASS: newer providers pinning commits after v0.19.0 are skipped in favor o
 
 (
     prebuilt_case
+    CARINA_PREVIOUS_TAG=v0.19.0
+    export STUB_PREVIOUS_VERSION=0.19.0
+    later_provider_repo="$TEST_TMP/provider-later-pin"
+    mkdir -p "$later_provider_repo"
+    "$REAL_GIT" -C "$later_provider_repo" init -q
+    "$REAL_GIT" -C "$PROVIDER_REPO" show v0.14.0:Cargo.toml > "$later_provider_repo/Cargo.toml"
+    fixture_commit "$later_provider_repo" later-carina-pin
+    "$REAL_GIT" -C "$later_provider_repo" tag v0.14.0
+    PROVIDER_REPO="$later_provider_repo"
+    assert_fails "v0.14.0: pin not ancestor: $CARINA_AFTER_19" prepare
+    assert_no_build
+)
+echo "PASS: a provider pinning a later carina commit fails with pin not ancestor when no tag matches"
+
+(
+    prebuilt_case
     CARINA_PREVIOUS_TAG=v0.19.1
     export STUB_PREVIOUS_VERSION=0.19.1
     prepare > "$TEST_TMP/selection"
@@ -319,6 +367,15 @@ echo "PASS: newer providers pinning commits after v0.19.0 are skipped in favor o
     assert_no_build
 )
 echo "PASS: carina v0.19.1 with literal range 27..28 selects protocol-27 provider v0.100.0"
+
+(
+    prebuilt_case
+    CARINA_PREVIOUS_TAG=v0.19.2
+    export STUB_PREVIOUS_VERSION=0.19.2
+    assert_fails 'cannot read accepted protocol range for carina v0.19.2' prepare
+    assert_no_build
+)
+echo "PASS: a non-literal minimum protocol expression is a hard accepted-range read error"
 
 (
     prebuilt_case
