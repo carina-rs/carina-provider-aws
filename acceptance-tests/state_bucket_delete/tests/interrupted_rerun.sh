@@ -45,11 +45,8 @@ wait_for_emptying() {
 required_step "step4: wait for bucket emptying to start" wait_for_emptying
 sleep 2
 TERM_SENT_AT=$(date +%s)
-if kill -TERM "$DELETE_PID" 2>/dev/null; then
-    echo "  Sent SIGTERM to Carina PID $DELETE_PID"
-else
-    echo "  First deletion exited before SIGTERM could be sent"
-fi
+required_step "step4: send SIGTERM to Carina" kill -TERM "$DELETE_PID"
+echo "  Sent SIGTERM to Carina PID $DELETE_PID"
 DELETE_STATUS=0
 wait "$DELETE_PID" || DELETE_STATUS=$?
 DELETE_PID=""
@@ -57,7 +54,9 @@ echo "  First deletion exit status: $DELETE_STATUS ($(($(date +%s) - TERM_SENT_A
 cat "$DELETE_LOG"
 
 # Prove SIGTERM interrupted emptying after some, but not all, versions were removed.
-required_step "assert: first deletion exited non-zero" test "$DELETE_STATUS" -ne 0
+required_step "assert: first deletion exited with interrupt status 130" test "$DELETE_STATUS" -eq 130
+required_step "assert: first deletion logged no provider errors" \
+    test "$(grep -c '^Error:' "$DELETE_LOG")" -eq 0
 required_step "step4: read bucket status after interruption" read_bucket_status
 echo "  Bucket still exists after first deletion: $BUCKET_EXISTS"
 required_step "assert: bucket still exists after interruption" test "$BUCKET_EXISTS" = true
