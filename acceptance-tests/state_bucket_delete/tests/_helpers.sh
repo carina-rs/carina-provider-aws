@@ -3,6 +3,10 @@
 # Globals are also consumed by the test scripts and shared cleanup.
 # shellcheck disable=SC2034
 
+SUFFIX="$(uuidgen | tr -d - | tr '[:upper:]' '[:lower:]' | head -c 8)"
+BUCKET="carina-acc-test-aws-state-delete-${SUFFIX}"
+export BUCKET
+
 TEMP_DIR=""
 DELETE_PID=""
 
@@ -61,9 +65,6 @@ create_fixture() {
     local template="$2"
 
     REGION="ap-northeast-1"
-    SUFFIX="$(uuidgen | tr -d - | tr '[:upper:]' '[:lower:]' | head -c 8)"
-    BUCKET="carina-acc-test-aws-state-delete-${test_name//_/-}-${SUFFIX}"
-    export BUCKET
     echo "  Bucket: $BUCKET"
 
     TEMP_DIR=$(mktemp -d)

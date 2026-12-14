@@ -253,16 +253,35 @@ fn example_and_acceptance_create_names_pass_creation_rules() {
                 if variable.is_match(&name) {
                     // Acceptance runners interpolate names from these assignments;
                     // exercise their actual prefixes with a representative date suffix.
-                    let runner =
-                        std::fs::read_to_string(path.parent().unwrap().join("tests/basic.sh"))
-                            .unwrap();
-                    let variables: HashMap<_, _> = assignment
-                        .captures_iter(&runner)
-                        .map(|capture| (capture[1].to_string(), capture[2].to_string()))
+                    let tests = path.parent().unwrap().join("tests");
+                    let mut scripts: Vec<_> = std::fs::read_dir(&tests)
+                        .unwrap_or_else(|error| panic!("{}: {error}", tests.display()))
+                        .map(|entry| entry.unwrap().path())
+                        .filter(|path| path.extension().is_some_and(|extension| extension == "sh"))
                         .collect();
+                    scripts.sort();
+                    let mut variables = HashMap::new();
+                    for script in scripts {
+                        let runner = std::fs::read_to_string(&script).unwrap();
+                        variables.extend(
+                            assignment
+                                .captures_iter(&runner)
+                                .map(|capture| (capture[1].to_string(), capture[2].to_string())),
+                        );
+                    }
                     name = variable
                         .replace_all(&name, |capture: &regex::Captures<'_>| {
-                            variables[&capture[1]].replace("${SUFFIX}", "202611080244")
+                            variables
+                                .get(&capture[1])
+                                .unwrap_or_else(|| {
+                                    panic!(
+                                        "{}: no assignment found for ${{{}}} in {}/*.sh",
+                                        path.display(),
+                                        &capture[1],
+                                        tests.display()
+                                    )
+                                })
+                                .replace("${SUFFIX}", "202611080244")
                         })
                         .into_owned();
                 }
