@@ -1,0 +1,10 @@
+# This directory has no managed resources and is never registered for cleanup.
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+backend s3 {
+  bucket = '${BUCKET}'
+  key    = 'probe/carina.state.json'
+  region = 'ap-northeast-1'
+}
