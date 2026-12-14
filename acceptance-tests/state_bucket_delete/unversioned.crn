@@ -1,0 +1,16 @@
+# Local-state fixture: force_delete also empties the bucket on a failed test.
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+aws.s3.Bucket {
+  bucket = '${BUCKET}'
+
+  tags = {
+    Environment = 'acceptance-test'
+  }
+
+  directives {
+    force_delete = true
+  }
+}
