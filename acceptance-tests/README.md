@@ -2,10 +2,11 @@
 
 ## Authentication
 
-Set `AWS_PROFILE` to select the account profile. Carina resolves profiles and SSO
-credentials in the host and refreshes credentials during a run. It never starts
-an interactive login; when the SSO session has expired, run
-`aws sso login --profile <profile>` before retrying.
+Set `AWS_PROFILE` to select the account profile. For each carina invocation, the
+harness expands its credentials with `aws configure export-credentials` and
+passes the keys in the environment. Carina does not receive `AWS_PROFILE`.
+AWS CLI calls in suites still use the selected profile. When the SSO session
+has expired, run `aws sso login --profile <profile>` before retrying.
 
 ## Remote provider initialization
 

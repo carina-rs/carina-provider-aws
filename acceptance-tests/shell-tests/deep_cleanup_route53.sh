@@ -19,8 +19,8 @@ assert_not_contains() {
     [[ "$2" != *"$3"* ]] || fail "$1: unexpected '$3' in '$2'"
 }
 
+source "$SCRIPT_DIR/../shared/_account_creds.sh"
 # Extract only these definitions; the runner itself must never be sourced.
-eval "$(sed -n '/^with_account_creds() {$/,/^}$/p' "$RUNNER_SH")"
 eval "$(sed -n '/^ROUTE53_TEST_ZONE_NAMES=(/,/^)/p' "$RUNNER_SH")"
 eval "$(sed -n '/^delete_route53_test_zones() {$/,/^}$/p' "$RUNNER_SH")"
 
@@ -35,7 +35,17 @@ set -euo pipefail
 # Shell quoting keeps every invocation on one line, even for multiline JSON.
 printf '%q ' "$@" >> "$AWS_LOG"
 printf '\n' >> "$AWS_LOG"
-[ "${AWS_PROFILE:-}" = carina-test-009 ] || exit 64
+if [ "${1:-} ${2:-}" = 'configure export-credentials' ]; then
+    [ "$*" = 'configure export-credentials --profile carina-test-009 --format env' ] || exit 64
+    printf '%s\n' 'export AWS_ACCESS_KEY_ID=ASIAFAKEFAKEFAKEFAKE' \
+        'export AWS_SECRET_ACCESS_KEY=FAKESECRETVALUE0123456789' \
+        'export AWS_SESSION_TOKEN=FAKESESSIONTOKEN'
+    exit 0
+fi
+[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 64
+[ "${AWS_ACCESS_KEY_ID:-}" = ASIAFAKEFAKEFAKEFAKE ] || exit 64
+[ "${AWS_SECRET_ACCESS_KEY:-}" = FAKESECRETVALUE0123456789 ] || exit 64
+[ "${AWS_SESSION_TOKEN:-}" = FAKESESSIONTOKEN ] || exit 64
 [ "${1:-}" = route53 ] || exit 65
 operation="$2"
 shift 2

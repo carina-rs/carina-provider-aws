@@ -1,6 +1,7 @@
 #!/bin/bash
 
 set -euo pipefail
+unset AWS_PROFILE AWS_DEFAULT_PROFILE
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHARED_DIR="$(cd "$TEST_DIR/.." && pwd)"
@@ -10,22 +11,29 @@ TEST_TMP="$(mktemp -d)"
 trap 'rm -rf "$TEST_TMP"' EXIT
 
 export CARINA_ACCEPTANCE_REPO="carina-provider-test"
-export CARINA_BIN="$TEST_TMP/carina-stub"
+STUB_REAL_BIN="$TEST_TMP/carina-stub"
+export CARINA_BIN="$STUB_REAL_BIN"
 export STUB_DESTROY_LOG="$TEST_TMP/destroy.log"
 export STUB_CREDS_LOG="$TEST_TMP/creds.log"
 export STUB_STATE_LOG="$TEST_TMP/state.log"
 export STUB_COMMAND_LOG="$TEST_TMP/commands.log"
 export STUB_ENTRY_LOG="$TEST_TMP/entries.log"
+export STUB_AWS_LOG="$TEST_TMP/aws.log"
 
 cat > "$CARINA_BIN" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 80
 
 command_name="${1:-}"
 printf '%s\n' "$*" >> "$STUB_COMMAND_LOG"
 case "$command_name" in
     plan|apply|destroy)
-        printf '%s\n' "${AWS_PROFILE:-missing}" >> "$STUB_CREDS_LOG"
+        [[ "${AWS_ACCESS_KEY_ID:-}" == FAKEKEY-* ]] || exit 81
+        [ "${AWS_SECRET_ACCESS_KEY:-}" = FAKESECRETVALUE0123456789 ] || exit 82
+        [ "${AWS_SESSION_TOKEN:-}" = FAKESESSIONTOKEN ] || exit 83
+        account="${AWS_ACCESS_KEY_ID#FAKEKEY-}"
+        printf '%s\n' "$account" >> "$STUB_CREDS_LOG"
         ;;
 esac
 case "$command_name" in
@@ -58,7 +66,7 @@ if [ "$command_name" = "destroy" ]; then
         echo "stub destroy failure" >&2
         exit 23
     fi
-    printf '%s\n' "${AWS_PROFILE:-missing}" >> "$STUB_DESTROY_LOG"
+    printf '%s\n' "$account" >> "$STUB_DESTROY_LOG"
     printf '%s\n' '{"schema_version":1,"state":"absent"}' > "$entry/.stub-state.json"
     exit 0
 fi
@@ -120,7 +128,15 @@ STUB
 cat > "$STUB_BIN_DIR/aws" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+printf '%s\n' "$*" >> "$STUB_AWS_LOG"
 
+if [ "${1:-} ${2:-}" = 'configure export-credentials' ]; then
+    [ "$#" -eq 6 ] && [ "$3" = --profile ] && [ "$5 $6" = '--format env' ] || exit 64
+    printf 'export AWS_ACCESS_KEY_ID=FAKEKEY-%s\n' "$4"
+    printf '%s\n' 'export AWS_SECRET_ACCESS_KEY=FAKESECRETVALUE0123456789' \
+        'export AWS_SESSION_TOKEN=FAKESESSIONTOKEN'
+    exit 0
+fi
 if [ "${1:-}" = "sts" ] && [ "${2:-}" = "get-caller-identity" ]; then
     exit 0
 fi
@@ -142,15 +158,8 @@ export PATH="$STUB_BIN_DIR:$PATH"
 export _TEST_AWS_WASM="$TEST_TMP/carina-provider-aws.wasm"
 : > "$_TEST_AWS_WASM"
 
-# The cleanup implementation calls this hook. Keeping it in the test avoids
-# invoking the AWS CLI.
-with_account_creds() {
-    local account="$1"
-    shift
-    AWS_PROFILE="$account" "$@"
-}
-
 source "$SHARED_DIR/_run_registry.sh"
+carina_install_account_creds_shim
 
 TEST_COUNT=0
 
@@ -261,6 +270,10 @@ cp "$SHARED_DIR/_run_registry.sh" \
     "$renamed_clone_source/acceptance-tests/shared/_run_registry.sh"
 cp "$SHARED_DIR/_plan_verify.sh" \
     "$renamed_clone_source/acceptance-tests/shared/_plan_verify.sh"
+cp "$SHARED_DIR/_account_creds.sh" \
+    "$renamed_clone_source/acceptance-tests/shared/_account_creds.sh"
+mkdir -p "$renamed_clone_source/acceptance-tests/shared/bin"
+cp "$SHARED_DIR/bin/"* "$renamed_clone_source/acceptance-tests/shared/bin/"
 printf '%s\n' 'version = "0.0.0"' > "$renamed_clone_source/Cargo.toml"
 git init -q -b main "$renamed_clone_source"
 git -C "$renamed_clone_source" add Cargo.toml acceptance-tests
@@ -281,6 +294,7 @@ printf '%s\n' 'provider test {}' > "$renamed_source"
 if ! renamed_entry=$(
     unset CARINA_ACCEPTANCE_REPO
     export AWS_PROFILE="carina-test-009"
+    export CARINA_BIN="$STUB_REAL_BIN"
     export CARINA_ACCEPTANCE_HOME="$renamed_home"
     export SCRIPT_DIR="$renamed_clone/acceptance-tests/custom-suite"
     /bin/bash -c '
@@ -305,7 +319,7 @@ printf '%s\n' \
 : > "$STUB_CREDS_LOG"
 if ! renamed_cleanup_output=$(
     unset CARINA_ACCEPTANCE_REPO
-    CARINA_ACCEPTANCE_HOME="$renamed_home" \
+    CARINA_ACCEPTANCE_HOME="$renamed_home" CARINA_BIN="$STUB_REAL_BIN" \
         /bin/bash "$renamed_clone/acceptance-tests/run-tests.sh" \
         --accounts 9-9 cleanup 2>&1
     ); then
@@ -440,6 +454,9 @@ cp "$RUN_TESTS" "$standalone_root/acceptance-tests/run-tests.sh"
 cp "$SHARED_DIR/_run_registry.sh" "$standalone_root/acceptance-tests/shared/_run_registry.sh"
 cp "$SHARED_DIR/_plan_verify.sh" "$standalone_root/acceptance-tests/shared/_plan_verify.sh"
 cp "$SHARED_DIR/_provider_env.sh" "$standalone_root/acceptance-tests/shared/_provider_env.sh"
+cp "$SHARED_DIR/_account_creds.sh" "$standalone_root/acceptance-tests/shared/_account_creds.sh"
+mkdir -p "$standalone_root/acceptance-tests/shared/bin"
+cp "$SHARED_DIR/bin/"* "$standalone_root/acceptance-tests/shared/bin/"
 printf '%s\n' 'version = "0.0.0"' > "$standalone_root/Cargo.toml"
 printf '%s\n' 'provider aws {' '}' \
     > "$standalone_root/acceptance-tests/sample/basic.crn"
@@ -453,7 +470,7 @@ printf '%s\n' \
 chmod +x "$standalone_root/bin/git"
 if ! standalone_validate_output=$(
     unset CARINA_ACCEPTANCE_REPO
-    PATH="$standalone_root/bin:$PATH" STUB_GIT_LOG="$standalone_git_log" \
+    PATH="$standalone_root/bin:$PATH" STUB_GIT_LOG="$standalone_git_log" CARINA_BIN="$STUB_REAL_BIN" \
         /bin/bash "$standalone_root/acceptance-tests/run-tests.sh" validate sample/basic 2>&1
     ); then
     fail "validate outside a git checkout failed: $standalone_validate_output"
@@ -703,7 +720,7 @@ fi
 [ "$(cat "$STUB_DESTROY_LOG")" = $'carina-test-009\ncarina-test-009' ] || \
     fail "unfiltered runner cleanup used the wrong account: $(cat "$STUB_DESTROY_LOG")"
 [ "$(cat "$STUB_CREDS_LOG")" = $'carina-test-009\ncarina-test-009' ] || \
-    fail "unfiltered runner cleanup used the wrong AWS_PROFILE: $(cat "$STUB_CREDS_LOG")"
+    fail "unfiltered runner cleanup used the wrong account credentials: $(cat "$STUB_CREDS_LOG")"
 pass "run-tests.sh cleanup without filters works under /bin/bash"
 
 next_test
@@ -722,7 +739,7 @@ fi
 [ "$(cat "$STUB_DESTROY_LOG")" = "carina-test-009" ] || \
     fail "filtered runner cleanup used the wrong account: $(cat "$STUB_DESTROY_LOG")"
 [ "$(cat "$STUB_CREDS_LOG")" = "carina-test-009" ] || \
-    fail "filtered runner cleanup used the wrong AWS_PROFILE: $(cat "$STUB_CREDS_LOG")"
+    fail "filtered runner cleanup used the wrong account credentials: $(cat "$STUB_CREDS_LOG")"
 pass "run-tests.sh cleanup forwards a filter under /bin/bash"
 
 next_test

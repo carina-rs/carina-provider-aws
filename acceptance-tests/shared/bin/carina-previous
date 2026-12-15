@@ -1,0 +1,5 @@
+#!/bin/bash
+set +x
+# Disable tracing before loading credentials.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_account_creds.sh"
+carina_shim_exec "${_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN:-}" "$@"

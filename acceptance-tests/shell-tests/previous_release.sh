@@ -3,6 +3,7 @@
 # worktree/submodule operations and every build are stubbed, never performed.
 
 set -euo pipefail
+unset AWS_PROFILE AWS_DEFAULT_PROFILE
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEST_TMP=$(mktemp -d)
@@ -15,6 +16,7 @@ export REAL_GIT
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 export CARINA_REPO="$TEST_TMP/carina" PROVIDER_REPO="$TEST_TMP/provider"
 export BUILD_LOG="$TEST_TMP/build.log" GIT_LOG="$TEST_TMP/git.log" CANDIDATE_LOG="$TEST_TMP/candidate.log"
+export PREVIOUS_AWS_LOG="$TEST_TMP/aws.log"
 export CARINA_BIN="$TEST_TMP/candidate-carina"
 export CARINA_PREVIOUS_TARGET_ROOT="$TEST_TMP/targets"
 export CARINA_PREVIOUS_NO_FETCH=1
@@ -136,16 +138,19 @@ fixture_commit "$PROVIDER_REPO" missing-manifest
 
 cat > "$CARINA_BIN" <<'STUB'
 #!/bin/bash
+[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 80
 echo "$*" >> "$CANDIDATE_LOG"
 [ "$*" = --version ] || exit 70
 echo "${STUB_CANDIDATE_OUTPUT:-carina 0.19.0 (${STUB_CANDIDATE_COMMIT:-${CARINA_19:0:12}} 2026-12-13)}"
 STUB
 cat > "$PREBUILT_BIN" <<'STUB'
 #!/bin/bash
+[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 80
 [ "$*" = --version ] || exit 71
 echo "carina ${STUB_PREVIOUS_VERSION:-0.18.0} (fdf01e6 2026-12-13)"
 STUB
 chmod +x "$CARINA_BIN" "$PREBUILT_BIN"
+carina_install_account_creds_shim
 
 cat > "$TEST_TMP/bin/git" <<'STUB'
 #!/bin/bash
@@ -203,6 +208,15 @@ case "$*" in
 esac
 STUB
 chmod +x "$TEST_TMP/bin/git" "$TEST_TMP/bin/heavy-slot" "$TEST_TMP/bin/cargo"
+cat > "$TEST_TMP/bin/aws" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$PREVIOUS_AWS_LOG"
+[ "$*" = 'configure export-credentials --profile offline-test --format env' ] || exit 64
+printf '%s\n' 'export AWS_ACCESS_KEY_ID=ASIAFAKEFAKEFAKEFAKE' \
+    'export AWS_SECRET_ACCESS_KEY=FAKESECRETVALUE0123456789' \
+    'export AWS_SESSION_TOKEN=FAKESESSIONTOKEN'
+STUB
+chmod +x "$TEST_TMP/bin/aws"
 export PATH="$TEST_TMP/bin:$PATH"
 
 reset_case() {
@@ -237,17 +251,27 @@ prepare() { carina_previous_release_prepare "$PROVIDER_REPO" carina-provider-aws
     assert_equal "candidate exactly at v0.19.0 excludes its own tag and non-ancestor tags" v0.18.0 "$CARINA_PREVIOUS_CARINA_TAG"
     assert_equal "newest compatible stable provider" v0.13.0 "$CARINA_PREVIOUS_PROVIDER_TAG"
     assert_equal "provider root version" 0.13.0 "$CARINA_PREVIOUS_PROVIDER_VERSION"
-    assert_equal "prebuilt carina" "$PREBUILT_BIN" "$CARINA_PREVIOUS_BIN"
+    assert_equal "prebuilt carina" "$PREBUILT_BIN" "$_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN"
+    assert_equal "previous carina shim" "$(cd "$SCRIPT_DIR/../shared/bin" && pwd -P)/carina-previous" "$CARINA_PREVIOUS_BIN"
     assert_equal "prebuilt provider" "$PREBUILT_WASM" "$CARINA_PREVIOUS_PROVIDER_WASM"
     assert_equal "selection banner and protocol details" 2 "$(wc -l < "$TEST_TMP/selection" | tr -d ' ')"
     assert_contains "selection line" "$(cat "$TEST_TMP/selection")" 'carina v0.18.0 (prebuilt override), provider v0.13.0 (prebuilt override)'
     assert_contains "protocol details" "$(cat "$TEST_TMP/selection")" \
         "Previous provider v0.13.0 pins carina ${CARINA_18:0:9} (protocol 28; carina v0.18.0 accepts 28..28)"
-    assert_equal "exported results" "$PREBUILT_BIN|$PREBUILT_WASM|0.13.0|v0.18.0|v0.13.0" \
-        "$(bash -c 'echo "$CARINA_PREVIOUS_BIN|$CARINA_PREVIOUS_PROVIDER_WASM|$CARINA_PREVIOUS_PROVIDER_VERSION|$CARINA_PREVIOUS_CARINA_TAG|$CARINA_PREVIOUS_PROVIDER_TAG"')"
+    assert_equal "exported results" "$PREBUILT_BIN|$CARINA_PREVIOUS_BIN|$PREBUILT_WASM|0.13.0|v0.18.0|v0.13.0" \
+        "$(bash -c 'echo "$_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN|$CARINA_PREVIOUS_BIN|$CARINA_PREVIOUS_PROVIDER_WASM|$CARINA_PREVIOUS_PROVIDER_VERSION|$CARINA_PREVIOUS_CARINA_TAG|$CARINA_PREVIOUS_PROVIDER_TAG"')"
     assert_no_build
 )
 echo "PASS: candidate at v0.19.0 selects v0.18.0 and provider v0.13.0 with protocol details and prebuilt overrides"
+
+(
+    prebuilt_case
+    export AWS_PROFILE=offline-test AWS_DEFAULT_PROFILE=stale-default
+    prepare >/dev/null
+    assert_equal "previous version check still selects the release before shim installation" \
+        "$PREBUILT_BIN" "$_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN"
+)
+echo "PASS: candidate and previous version checks receive no profile variables"
 
 (
     prebuilt_case
@@ -547,7 +571,7 @@ echo "PASS: linked provider worktree uses main repository worktree and target pa
     assert_contains "linked carina initializes main repository submodules" "$(cat "$GIT_LOG")" \
         "submodule|$carina_previous"
     assert_equal "linked carina artifact uses main repository name" \
-        "$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.17.0/release/carina" "$CARINA_PREVIOUS_BIN"
+        "$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.17.0/release/carina" "$_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN"
     assert_contains "linked carina build directory" "$(cat "$BUILD_LOG")" \
         "cargo|$carina_previous|$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.17.0|build --release -p carina-cli"
     [ ! -e "$CARINA_REPO/.worktrees" ] || fail "created a worktree inside the linked carina worktree"
@@ -619,7 +643,7 @@ echo "PASS: heavy-slot, carina build, and provider build failures never fall bac
 (
     reset_case
     prepare >/dev/null
-    assert_equal "built carina path" "$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.18.0/release/carina" "$CARINA_PREVIOUS_BIN"
+    assert_equal "built carina path" "$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.18.0/release/carina" "$_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN"
     assert_equal "hyphenated provider artifact path" "$CARINA_PREVIOUS_TARGET_ROOT/provider/prev-release-v0.13.0/wasm32-wasip2/release/carina-provider-aws.wasm" "$CARINA_PREVIOUS_PROVIDER_WASM"
     assert_contains "carina build directory" "$(cat "$BUILD_LOG")" "cargo|$CARINA_REPO/.worktrees/prev-release-v0.18.0|$CARINA_PREVIOUS_TARGET_ROOT/carina/prev-release-v0.18.0|build --release -p carina-cli"
     assert_contains "provider build directory" "$(cat "$BUILD_LOG")" "cargo|$PROVIDER_REPO/.worktrees/prev-release-v0.13.0|$CARINA_PREVIOUS_TARGET_ROOT/provider/prev-release-v0.13.0|build -p carina-provider-aws --target wasm32-wasip2 --release"
@@ -815,6 +839,7 @@ carina_previous_release_prepare() {
     CARINA_PREVIOUS_CARINA_TAG=v0.18.0
     CARINA_PREVIOUS_PROVIDER_TAG=v0.13.0
     export_local_provider_trust
+    carina_install_previous_account_creds_shim
 }
 register_acceptance_work_dir() {
     local registered_dir="$RUNNER_CASE/work"
@@ -852,8 +877,10 @@ printf '%s:%s:%s\n' "$release" "$1" "$awscc_source" >> "$RUNNER_AWSCC_LOG"
 [ "$awscc_source" = "$awscc_wasm" ] || exit 89
 [[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$awscc_wasm=aws"* ]] || exit 90
 [[ "$CARINA_ACCEPT_EGRESS" == *"file://$awscc_wasm"* ]] || exit 91
-[ "${AWS_PROFILE:-}" = offline-test ] || exit 80
-[ -z "${AWS_ACCESS_KEY_ID:-}${AWS_SECRET_ACCESS_KEY:-}${AWS_SESSION_TOKEN:-}${AWS_SECURITY_TOKEN:-}" ] || exit 81
+[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}${AWS_SECURITY_TOKEN+x}" ] || exit 80
+[ "${AWS_ACCESS_KEY_ID:-}" = ASIAFAKEFAKEFAKEFAKE ] || exit 81
+[ "${AWS_SECRET_ACCESS_KEY:-}" = FAKESECRETVALUE0123456789 ] || exit 81
+[ "${AWS_SESSION_TOKEN:-}" = FAKESESSIONTOKEN ] || exit 81
 grep -Fx "  source = \"file://$wasm\"" main.crn >/dev/null || exit 82
 grep -Fx "  version = \"$version\"" main.crn >/dev/null || exit 83
 [[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$wasm=aws"* ]] || exit 84
@@ -913,10 +940,10 @@ if [ "$RUNNER_SCENARIO" = exit_cleanup ] || [ "$RUNNER_SCENARIO" = signal_cleanu
     carina_use_previous_release_providers "$ACTIVE_WORK_DIR"
     if [[ "$RUNNER_SCENARIO" == *_handoff_failure ]]; then
         ACTIVE_PREVIOUS_RELEASE=1
-        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_PREVIOUS_BIN" init .)
-        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_PREVIOUS_BIN" apply --auto-approve .)
+        (cd "$ACTIVE_WORK_DIR" && "$CARINA_PREVIOUS_BIN" init .)
+        (cd "$ACTIVE_WORK_DIR" && "$CARINA_PREVIOUS_BIN" apply --auto-approve .)
         carina_use_candidate_providers "$ACTIVE_WORK_DIR"
-        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" init .) || true
+        (cd "$ACTIVE_WORK_DIR" && "$CARINA_BIN" init .) || true
     fi
     if [[ "$RUNNER_SCENARIO" == signal_* ]]; then
         kill -TERM "$$"

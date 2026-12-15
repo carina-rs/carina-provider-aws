@@ -19,10 +19,9 @@
 # Filter (optional): substring to match test names (e.g. "ec2_vpc", "s3_bucket")
 #
 # AWS authentication:
-#   Set AWS_PROFILE to one of the carina-test-00X profiles. The Carina host
-#   resolves and refreshes profile/SSO credentials during each run. It never
-#   starts an interactive login; if the session has expired, run
-#   `aws sso login --profile <profile>`.
+#   Set AWS_PROFILE to one of the carina-test-00X profiles. The harness
+#   exports credentials for each carina invocation. If the SSO session expired,
+#   run `aws sso login --profile <profile>`.
 
 set -e
 
@@ -35,20 +34,6 @@ source "$SCRIPT_DIR/../shared/_helpers.sh"
 TOTAL_PASSED=0
 TOTAL_FAILED=0
 
-# Run with the selected profile, letting the host resolve and refresh credentials.
-with_account_creds() {
-    local account="${AWS_PROFILE:-}"
-    if [ -z "$account" ]; then
-        echo "ERROR: AWS_PROFILE is not set; cannot resolve credentials" >&2
-        return 1
-    fi
-    (
-        # Inherited static keys must not override the selected account profile.
-        unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-        AWS_PROFILE="$account" "$@"
-    )
-}
-
 # Track active work dir for signal cleanup
 ACTIVE_WORK_DIR=""
 
@@ -57,8 +42,8 @@ signal_cleanup() {
         set +e
         echo ""
         echo "Interrupted. Cleaning up resources..."
-        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1)
-        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1)
+        (cd "$ACTIVE_WORK_DIR" && "$CARINA_BIN" destroy --auto-approve . 2>&1)
+        (cd "$ACTIVE_WORK_DIR" && "$CARINA_BIN" destroy --auto-approve . 2>&1)
         echo "Registry entry retained after interruption: $ACTIVE_WORK_DIR"
         ACTIVE_WORK_DIR=""
     fi
@@ -76,7 +61,7 @@ run_step() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" $command $extra_args . 2>&1); then
+    if output=$(cd "$work_dir" && "$CARINA_BIN" $command $extra_args . 2>&1); then
         echo "OK"
         TOTAL_PASSED=$((TOTAL_PASSED + 1))
         return 0
@@ -89,7 +74,7 @@ run_step() {
 }
 
 run_plan_verify() {
-    if carina_plan_verify_report "$1" "$2" with_account_creds; then
+    if carina_plan_verify_report "$1" "$2"; then
         TOTAL_PASSED=$((TOTAL_PASSED + 1))
         return 0
     fi
@@ -110,11 +95,11 @@ destroy_work_dir() {
     # Disable set -e to ensure all destroy attempts run
     set +e
     echo "  Cleanup: destroying resources..."
-    if (cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
+    if (cd "$work_dir" && "$CARINA_BIN" destroy --auto-approve . 2>&1); then
         any_success=true
     fi
     # Retry: resources may have dependencies that prevent deletion on first pass
-    if (cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
+    if (cd "$work_dir" && "$CARINA_BIN" destroy --auto-approve . 2>&1); then
         any_success=true
     fi
     set -e
@@ -174,7 +159,7 @@ run_test() {
     echo ""
 
     # Initialize the registered step1 configuration.
-    if ! (cd "$work_dir" && with_account_creds "$CARINA_BIN" init . >/dev/null 2>&1); then
+    if ! (cd "$work_dir" && "$CARINA_BIN" init . >/dev/null 2>&1); then
         echo "  step1: init                                             FAIL"
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
         release_acceptance_work_dir "$work_dir" || true

@@ -13,7 +13,7 @@ create_fixture versioned versioned.crn
 echo "  step2: upload 600 keys twice, then delete 100 keys"
 upload_objects 600 'first upload'
 upload_objects 600 'second upload with different, longer contents'
-with_account_creds aws s3 rm "s3://$BUCKET/delete/" --recursive \
+with_account_creds "$AWS_PROFILE" aws s3 rm "s3://$BUCKET/delete/" --recursive \
     --region "$REGION" --only-show-errors
 read_version_counts
 required_step "assert: 1,200 versions and 100 delete markers" \
@@ -22,6 +22,6 @@ required_step "assert: versions + delete markers > 1,000" test "$TOTAL_COUNT" -g
 
 prepare_probe
 required_step "step4: delete non-empty state bucket" \
-    with_account_creds "$CARINA_BIN" state bucket-delete --force "$BUCKET" .
+    "$CARINA_BIN" state bucket-delete --force "$BUCKET" .
 
 finish_bucket_test

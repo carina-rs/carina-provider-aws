@@ -1,6 +1,6 @@
 #!/bin/bash
 # Exercise multi-step runner control flow with stubbed helpers and credentials.
-# No AWS profile, AWS CLI, cargo, or real carina invocation is needed.
+# AWS and carina are fakes; no network or builds are needed.
 # Optional arguments: suite substring, exact failure scenario.
 
 set -euo pipefail
@@ -11,14 +11,18 @@ SCENARIO_FILTER="${2:-}"
 TEST_TMP="$(mktemp -d)"
 trap 'rm -rf "$TEST_TMP"' EXIT
 export TEST_TMP
-mkdir -p "$TEST_TMP/acceptance-tests/shared"
+mkdir -p "$TEST_TMP/acceptance-tests/shared/bin" "$TEST_TMP/bin"
 cp "$SCRIPT_DIR/../shared/_plan_verify.sh" "$TEST_TMP/acceptance-tests/shared/_plan_verify.sh"
 cp "$SCRIPT_DIR/../shared/_previous_release.sh" "$TEST_TMP/acceptance-tests/shared/_previous_release.sh"
+cp "$SCRIPT_DIR/../shared/_account_creds.sh" "$TEST_TMP/acceptance-tests/shared/_account_creds.sh"
+cp "$SCRIPT_DIR/../shared/bin/"* "$TEST_TMP/acceptance-tests/shared/bin/"
+export AWS_PROFILE=offline-test
 
 cat > "$TEST_TMP/acceptance-tests/shared/_helpers.sh" <<'STUB'
 source "$TEST_TMP/acceptance-tests/shared/_plan_verify.sh"
 source "$TEST_TMP/acceptance-tests/shared/_previous_release.sh"
 CARINA_BIN="$TEST_TMP/carina-stub"
+carina_install_account_creds_shim
 INJECTION_INDEX=0
 REGISTRATION_INDEX=0
 SWAP_INDEX=0
@@ -69,6 +73,10 @@ STUB
 
 cat > "$TEST_TMP/carina-stub" <<'STUB'
 #!/bin/bash
+[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 80
+[ "${AWS_ACCESS_KEY_ID:-}" = ASIAFAKEFAKEFAKEFAKE ] || exit 81
+[ "${AWS_SECRET_ACCESS_KEY:-}" = FAKESECRETVALUE0123456789 ] || exit 82
+[ "${AWS_SESSION_TOKEN:-}" = FAKESESSIONTOKEN ] || exit 83
 echo "$1" >> "$CASE_LOG"
 case "$1" in
     init) [ "$FAIL_AT" != init ] ;;
@@ -95,6 +103,17 @@ esac
 STUB
 chmod +x "$TEST_TMP/carina-stub"
 
+cat > "$TEST_TMP/bin/aws" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$TEST_TMP/aws.log"
+[ "$*" = 'configure export-credentials --profile offline-test --format env' ] || exit 64
+printf '%s\n' 'export AWS_ACCESS_KEY_ID=ASIAFAKEFAKEFAKEFAKE' \
+    'export AWS_SECRET_ACCESS_KEY=FAKESECRETVALUE0123456789' \
+    'export AWS_SESSION_TOKEN=FAKESESSIONTOKEN'
+STUB
+chmod +x "$TEST_TMP/bin/aws"
+export PATH="$TEST_TMP/bin:$PATH"
+
 fail() {
     echo "FAIL: $suite ($FAIL_AT): $*" >&2
     cat "$CASE_DIR/output" >&2
@@ -105,18 +124,7 @@ for suite in tag_deletion in_place_update create_before_destroy; do
     [ -z "$SUITE_FILTER" ] || [[ "$suite" == *"$SUITE_FILTER"* ]] || continue
     runner_dir="$TEST_TMP/acceptance-tests/$suite"
     mkdir -p "$runner_dir"
-    # Replace only authentication in the copy; retain the runner's functions,
-    # top-level calls, errexit setting, summary, and exit status.
-    # shellcheck disable=SC2016
-    awk '
-        /^with_account_creds\(\) \{$/ {
-            print "with_account_creds() { \"$@\"; }"
-            skipping = 1
-            next
-        }
-        skipping && /^\}/ { skipping = 0; next }
-        !skipping { print }
-    ' "$SCRIPT_DIR/../$suite/run.sh" > "$runner_dir/run.sh"
+    cp "$SCRIPT_DIR/../$suite/run.sh" "$runner_dir/run.sh"
     case "$suite" in
         tag_deletion) expected=10; destroy_attempts=2 ;;
         in_place_update) expected=6; destroy_attempts=4 ;;

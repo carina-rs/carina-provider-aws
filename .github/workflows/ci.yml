@@ -54,6 +54,10 @@ jobs:
         run: bash acceptance-tests/shell-tests/deep_cleanup_route53.sh
       - name: Reject plan-verify outside the shared helper
         run: bash acceptance-tests/shell-tests/no_bare_plan_test.sh
+      - name: Test acceptance credential expansion
+        run: bash acceptance-tests/shell-tests/account_creds.sh
+      - name: Guard acceptance carina invocations
+        run: bash acceptance-tests/shell-tests/carina_invocation_guard_test.sh
       - run: cargo test --no-run
       # Step limits bound test execution (real-time waits); preceding --no-run steps compile so cold caches cannot trip them.
       - run: cargo test

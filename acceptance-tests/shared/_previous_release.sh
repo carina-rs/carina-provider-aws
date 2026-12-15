@@ -3,6 +3,8 @@
 # this file; the copies must stay in sync. Keep repository paths, crate names,
 # and helper output variable names parameterized. Sourcing has no side effects.
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_account_creds.sh"
+
 carina_previous_release_enabled() {
     [ "${CARINA_PREVIOUS_RELEASE:-}" = 1 ]
 }
@@ -147,6 +149,7 @@ carina_previous_release_prepare() {
 
     metadata=$(python3 - "$carina_repository" "$provider_repository" "$candidate_version" \
         "${CARINA_PREVIOUS_TAG:-}" "${CARINA_PREVIOUS_PROVIDER_TAG:-}" "$previous_bin" <<'PY'
+import os
 import re
 import subprocess
 import sys
@@ -238,7 +241,11 @@ try:
     except subprocess.CalledProcessError:
         raise ValueError(f"previous carina tag not found: {carina_tag}") from None
     if previous_bin:
-        reported = subprocess.check_output([previous_bin, "--version"], text=True, stderr=subprocess.PIPE).strip()
+        version_env = os.environ.copy()
+        version_env.pop("AWS_PROFILE", None)
+        version_env.pop("AWS_DEFAULT_PROFILE", None)
+        reported = subprocess.check_output([previous_bin, "--version"], text=True,
+                                           stderr=subprocess.PIPE, env=version_env).strip()
         match = re.match(r"^carina\s+(\S+)(?:\s|$)", reported)
         if not match or match[1] != carina_tag.removeprefix("v"):
             raise ValueError(f"CARINA_PREVIOUS_BIN version does not match selected tag {carina_tag}: {reported!r}")
@@ -341,6 +348,7 @@ PY
     if [ -n "$provider_details" ]; then
         printf '%s\n' "$provider_details"
     fi
+    carina_install_previous_account_creds_shim
 }
 
 # Replace only the source/version lines inserted at the start of the provider

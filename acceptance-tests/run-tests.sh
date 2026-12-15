@@ -21,9 +21,8 @@
 # is still active or belongs to another host. Cleanup/destroy failures use 1.
 #
 # AWS authentication:
-#   The runner selects credentials via AWS_PROFILE rather than wrapping in
-#   aws-vault. The Carina host resolves profile/SSO credentials and refreshes
-#   credentials through the AWS SDK chain during long-running operations.
+#   The runner expands each account profile with aws configure export-credentials
+#   into the environment of every carina invocation. Carina never receives AWS_PROFILE.
 #
 #   Before the first run in a session, log in once:
 #     aws sso login --profile <profile>
@@ -88,6 +87,7 @@ resolve_sibling_base() {
     dirname "$repo_root"
 }
 
+source "$SCRIPT_DIR/shared/_account_creds.sh"
 source "$SCRIPT_DIR/shared/_run_registry.sh"
 source "$SCRIPT_DIR/shared/_plan_verify.sh"
 
@@ -254,20 +254,6 @@ case "$COMMAND" in
         exit 1
         ;;
 esac
-
-# Select a profile for the Carina host or AWS CLI. Each resolves and refreshes
-# credentials through its own chain; no credential export is needed.
-#
-# Usage: with_account_creds <account> <cmd> [args...]
-with_account_creds() {
-    local account="$1"
-    shift
-    (
-        # Inherited static keys must not override the selected account profile.
-        unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-        AWS_PROFILE="$account" "$@"
-    )
-}
 
 # Each entry is the exact hosted zone name of an acceptance fixture.
 ROUTE53_TEST_ZONE_NAMES=(
@@ -629,6 +615,7 @@ if [ ! -f "$CARINA_BIN" ]; then
     echo "ERROR: carina binary not found at $CARINA_BIN"
     exit 1
 fi
+carina_install_account_creds_shim
 
 # ── Provider source injection and local-provider trust ───────────────
 # This runs after the provider build because carina rejects grants for missing
