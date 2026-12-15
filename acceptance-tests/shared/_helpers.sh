@@ -178,7 +178,7 @@ cleanup() {
         echo "  Cleanup: destroying resources..."
         cd "$ACTIVE_WORK_DIR"
         if carina_previous_release_enabled; then
-            carina_use_provider_build "$ACTIVE_WORK_DIR" "$_TEST_AWS_WASM" "$PROVIDER_VERSION" || true
+            carina_use_candidate_providers "$ACTIVE_WORK_DIR" || true
             if declare -F with_account_creds >/dev/null; then
                 with_account_creds "$CARINA_BIN" init . >/dev/null 2>&1 || true
             else

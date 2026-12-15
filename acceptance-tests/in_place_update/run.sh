@@ -60,6 +60,9 @@ with_cleanup_release() {
     if [ "$ACTIVE_PREVIOUS_RELEASE" = 1 ]; then
         local CARINA_BIN="$CARINA_PREVIOUS_BIN"
         local _TEST_AWS_WASM="$CARINA_PREVIOUS_PROVIDER_WASM"
+        if [ -n "${CARINA_PREVIOUS_AWSCC_WASM:-}" ]; then
+            local _TEST_AWSCC_WASM="$CARINA_PREVIOUS_AWSCC_WASM"
+        fi
         local PROVIDER_VERSION="$CARINA_PREVIOUS_PROVIDER_VERSION"
     fi
     "$@"
@@ -203,7 +206,7 @@ destroy_work_dir() {
     local any_success=false
 
     if [ "$ACTIVE_PREVIOUS_RELEASE" = 1 ]; then
-        carina_use_provider_build "$work_dir" "$_TEST_AWS_WASM" "$PROVIDER_VERSION" &&
+        carina_use_previous_release_providers "$work_dir" &&
             (cd "$work_dir" && with_account_creds "$CARINA_BIN" init . >/dev/null 2>&1) || {
                 report_failed_destroy "$work_dir"
                 return 1
@@ -275,7 +278,7 @@ run_test() {
         ACTIVE_PREVIOUS_RELEASE=1
         step1_bin="$CARINA_PREVIOUS_BIN"
         step1_description="step1: apply initial (previous release $CARINA_PREVIOUS_CARINA_TAG)"
-        carina_use_provider_build "$work_dir" "$CARINA_PREVIOUS_PROVIDER_WASM" "$CARINA_PREVIOUS_PROVIDER_VERSION" &&
+        carina_use_previous_release_providers "$work_dir" &&
             (cd "$work_dir" && with_account_creds "$step1_bin" init . >/dev/null) || init_status=$?
     else
         prepare_work_dir "$work_dir" || init_status=$?
@@ -305,7 +308,7 @@ run_test() {
         fi
         # Keep cleanup on the previous release until the candidate is initialized.
         # TODO: measure whether init needs a flag when the provider source changes.
-        if ! carina_use_provider_build "$work_dir" "$_TEST_AWS_WASM" "$PROVIDER_VERSION" ||
+        if ! carina_use_candidate_providers "$work_dir" ||
            ! (cd "$work_dir" && with_account_creds "$CARINA_BIN" init . >/dev/null); then
             echo "  step1: candidate re-init                                FAIL"
             TOTAL_FAILED=$((TOTAL_FAILED + 1))
