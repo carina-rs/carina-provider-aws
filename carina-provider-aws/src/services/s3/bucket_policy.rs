@@ -12,7 +12,7 @@ use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
 use crate::read_models_generated::S3BucketPolicyReadModel;
 use crate::send_models_generated::{S3BucketPolicyCreateInput, S3BucketPolicyUpdateInput};
 use crate::services::iam::role::{iam_policy_json_to_value, resolve_iam_policy_value};
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 fn decode_bucket_policy(id: &ResourceId, raw: &str) -> ProviderResult<Value> {
     iam_policy_json_to_value(raw).map_err(|error| {
@@ -62,9 +62,7 @@ impl AwsProvider {
                 if is_s3_not_configured_error(&e, "NoSuchBucketPolicy") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get bucket policy", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(s3_read_error(id, "Failed to get bucket policy", e))
             }
         }
     }

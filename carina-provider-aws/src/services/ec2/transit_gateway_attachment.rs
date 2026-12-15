@@ -21,6 +21,7 @@ use crate::read_models_generated::Ec2TransitGatewayAttachmentReadModelSupplement
 use crate::send_models_generated::{
     Ec2TransitGatewayAttachmentCreateInput, Ec2TransitGatewayAttachmentUpdateInput,
 };
+use crate::services::ec2::vpc::ec2_read_error;
 
 fn transit_gateway_attachment_create_poll_state(
     state: Option<&TransitGatewayAttachmentState>,
@@ -149,8 +150,7 @@ impl AwsProvider {
             .send()
             .await
             .map_err(|e| {
-                api_error_with_meta("Failed to describe transit gateway VPC attachments", e)
-                    .for_resource(id.clone())
+                ec2_read_error(id, "Failed to describe transit gateway VPC attachments", e)
             })?;
 
         if let Some(att) = result.transit_gateway_vpc_attachments().first() {

@@ -12,7 +12,7 @@ use carina_core::schema::CompiledResourceSchema;
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::AwsCreateAttempt;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AwsReadError, classify_own_read_error, found_managed_read};
 use crate::read_models_generated::LogsLogGroupReadModelSupplement;
 use crate::send_models_generated::{LogsLogGroupCreateInput, LogsLogGroupUpdateInput};
 
@@ -33,7 +33,7 @@ impl AwsProvider {
             .send()
             .await
             .map_err(|e| {
-                api_error_with_meta("Failed to describe log groups", e).for_resource(id.clone())
+                classify_own_read_error(id, "Failed to describe log groups", e, |_| false)
             })?;
 
         // Find exact match (prefix search can return multiple results)
@@ -54,11 +54,15 @@ impl AwsProvider {
                 .send()
                 .await
                 .map_err(|error| {
-                    api_error_with_meta(
+                    // ResourceNotFoundException is from the Logs Smithy model.
+                    // Measured ap-northeast-1, 2026-12-15: ListTagsLogGroup for an
+                    // unknown log group returns ResourceNotFoundException.
+                    classify_own_read_error(
+                        id,
                         "ListTagsLogGroup failed; ensure logs:ListTagsLogGroup is allowed",
                         error,
+                        |error| error.is_resource_not_found_exception(),
                     )
-                    .for_resource(id.clone())
                 })?;
             let mut tag_map = IndexMap::new();
             if let Some(tags) = tags_output.tags() {

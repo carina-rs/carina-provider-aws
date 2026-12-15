@@ -19,6 +19,7 @@ use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
 use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2TransitGatewayReadModelSupplement;
 use crate::send_models_generated::{Ec2TransitGatewayCreateInput, Ec2TransitGatewayUpdateInput};
+use crate::services::ec2::vpc::ec2_read_error;
 
 fn transit_gateway_create_poll_state(state: Option<&TransitGatewayState>) -> CreatePoll<()> {
     match state {
@@ -162,10 +163,7 @@ impl AwsProvider {
             .transit_gateway_ids(identifier)
             .send()
             .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe transit gateways", e)
-                    .for_resource(id.clone())
-            })?;
+            .map_err(|e| ec2_read_error(id, "Failed to describe transit gateways", e))?;
 
         if let Some(tgw) = result.transit_gateways().first() {
             // Skip deleted transit gateways

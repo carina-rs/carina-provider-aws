@@ -27,7 +27,7 @@ use crate::read_models_generated::S3BucketObjectLockConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketObjectLockConfigurationCreateInput, S3BucketObjectLockConfigurationUpdateInput,
 };
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 use crate::services::s3::{InvalidBucketStateReason, classify_invalid_bucket_state};
 
 impl AwsProvider {
@@ -65,17 +65,15 @@ impl AwsProvider {
                 found_managed_read(id, applied_identifier, model)
             }
             Err(error)
-                if is_s3_not_configured_error(&error, "ObjectLockConfigurationNotFoundError")
-                    || is_s3_not_configured_error(&error, "NoSuchBucket") =>
+                if is_s3_not_configured_error(&error, "ObjectLockConfigurationNotFoundError") =>
             {
                 Ok(ReadOutcome::not_found(id.clone()))
             }
-            Err(error) => Err(api_error_with_meta(
+            Err(error) => Err(s3_read_error(
+                id,
                 "Failed to get bucket Object Lock configuration",
                 error,
-            )
-            .for_resource(id.clone())
-            .into()),
+            )),
         }
     }
 

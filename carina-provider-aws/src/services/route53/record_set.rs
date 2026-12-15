@@ -23,10 +23,24 @@ use carina_plugin_sdk::{DesiredInputs, DesiredScalar, DesiredValue, DesiredValue
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AwsReadError, classify_own_read_error, found_managed_read};
 use crate::read_models_generated::Route53RecordSetReadModelSupplement;
 use crate::resend_safety_generated::Route53Client;
 use crate::send_models_generated::{Route53RecordSetCreateInput, Route53RecordSetUpdateInput};
+
+/// The hosted zone comes from the record's own composite identifier.
+fn route53_read_error(
+    id: &ResourceId,
+    context: &'static str,
+    err: crate::error_helpers::AwsSdkError<
+        carina_aws_types::sdk::route53::operation::list_resource_record_sets::ListResourceRecordSetsError,
+    >,
+) -> AwsReadError {
+    // Measured ap-northeast-1, 2026-12-15: ListResourceRecordSets with an unknown
+    // hosted zone returns NoSuchHostedZone (typed in the Route 53 Smithy model).
+    // A hosted zone cannot be deleted while it holds non-default records.
+    classify_own_read_error(id, context, err, |error| error.is_no_such_hosted_zone())
+}
 
 /// DNS comparison spelling; raw names must be canonicalized before comparison.
 #[derive(Debug, PartialEq, Eq)]
@@ -642,9 +656,10 @@ impl AwsProvider {
                 request = request.start_record_identifier(sid);
             }
 
-            let result = request.send().await.map_err(|e| {
-                api_error_with_meta("Failed to list record sets", e).for_resource(id.clone())
-            })?;
+            let result = request
+                .send()
+                .await
+                .map_err(|e| route53_read_error(id, "Failed to list record sets", e))?;
 
             match scan_page_for_record(result.resource_record_sets(), &identity) {
                 PageScan::Found(rrs) => {

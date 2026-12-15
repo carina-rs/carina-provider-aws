@@ -264,7 +264,7 @@ impl AwsProvider {
                 !matches!(error, ProviderError::NotFound(_))
                     && Transience::of_provider_error(error) == Transience::Permanent
             }
-            Err(AwsReadError::Incomplete(_)) | Ok(_) => false,
+            Err(AwsReadError::Absent(_) | AwsReadError::Incomplete(_)) | Ok(_) => false,
         };
         let (attributes, missing, reason) = match outcome {
             Ok(ReadOutcome::Found { state }) => {
@@ -290,13 +290,15 @@ impl AwsProvider {
             }
             other => {
                 let reason = match other {
-                    Ok(ReadOutcome::NotFound { .. }) => {
+                    Ok(ReadOutcome::NotFound { .. }) | Err(AwsReadError::Absent(_)) => {
                         ProviderError::api_error("post-apply read-back did not find the resource")
                     }
-                    Err(error) => ProviderError::api_error_caused_by(
-                        "post-apply read-back failed",
-                        error.into_provider_error(),
-                    ),
+                    Err(error @ (AwsReadError::Incomplete(_) | AwsReadError::Provider(_))) => {
+                        ProviderError::api_error_caused_by(
+                            "post-apply read-back failed",
+                            error.into_provider_error(),
+                        )
+                    }
                     Ok(ReadOutcome::Found { .. }) => unreachable!(),
                 };
                 let Some(schema) = self.resource_schema(id.resource_type.as_str()) else {
@@ -388,6 +390,38 @@ impl AwsProvider {
 #[cfg(test)]
 mod tests {
     use crate::AwsCreateToken;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn absent_read_back_stays_pending_with_the_not_found_reason() {
+        use crate::provider::CreateCompletion;
+        use crate::read_model::{AwsReadError, ResourceAbsent};
+        use carina_core::provider::{AppliedIdentifier, ProviderError};
+        use carina_core::resource::ResourceId;
+
+        let (provider, connector) = crate::test_http::provider([]);
+        let id = ResourceId::with_provider_identity("aws", "s3.Bucket", "test", None);
+        let completion = provider.classify_read_back(
+            &id,
+            AppliedIdentifier::new("missing-bucket").unwrap(),
+            Default::default(),
+            Err(AwsReadError::Absent(ResourceAbsent::new_for_test(
+                id.clone(),
+                ProviderError::not_found("missing-bucket").for_resource(id.clone()),
+            ))),
+            Default::default(),
+        );
+        let CreateCompletion::ReadBackPending { reason, .. } = completion else {
+            panic!("absent reads must remain pending: {completion:?}");
+        };
+        let reason =
+            carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(reason);
+        assert_eq!(
+            reason.to_string(),
+            "post-apply read-back did not find the resource"
+        );
+        connector.assert_finished();
+    }
 
     #[test]
     fn non_empty_attribute_names_reject_empty_or_invalid_roots() {

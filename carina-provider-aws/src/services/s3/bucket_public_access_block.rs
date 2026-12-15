@@ -15,7 +15,7 @@ use crate::read_models_generated::S3BucketPublicAccessBlockReadModel;
 use crate::send_models_generated::{
     S3BucketPublicAccessBlockCreateInput, S3BucketPublicAccessBlockUpdateInput,
 };
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 impl AwsProvider {
     /// Read an S3 BucketPublicAccessBlock.
@@ -66,9 +66,7 @@ impl AwsProvider {
                 if is_s3_not_configured_error(&e, "NoSuchPublicAccessBlockConfiguration") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get public access block", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(s3_read_error(id, "Failed to get public access block", e))
             }
         }
     }

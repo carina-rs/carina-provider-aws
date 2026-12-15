@@ -21,7 +21,7 @@ use crate::send_models_generated::{
     S3BucketServerSideEncryptionConfigurationCreateInput,
     S3BucketServerSideEncryptionConfigurationUpdateInput,
 };
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_server_side_encryption_configuration(
@@ -56,13 +56,10 @@ impl AwsProvider {
             }
             Err(e) => {
                 if is_s3_not_configured_error(&e, "ServerSideEncryptionConfigurationNotFoundError")
-                    || is_s3_not_configured_error(&e, "NoSuchBucket")
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get bucket encryption", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(s3_read_error(id, "Failed to get bucket encryption", e))
             }
         }
     }

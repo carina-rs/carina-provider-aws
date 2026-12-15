@@ -17,8 +17,8 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::AwsCreateAttempt;
-use crate::read_model::AwsReadError;
 use crate::read_model::found_data_source_read;
+use crate::read_model::{AwsReadError, classify_own_read_error};
 use crate::read_model::{empty_map_value, found_managed_read};
 use crate::read_models_generated::{S3BucketDataSourceReadModel, S3BucketReadModel};
 use crate::s3_delete::VersionedObjectId;
@@ -205,9 +205,7 @@ impl AwsProvider {
                     .for_resource(id.clone())
                     .into()),
                     HeadBucketErrorKind::Other => {
-                        Err(api_error_with_meta("Failed to read bucket", err)
-                            .for_resource(id.clone())
-                            .into())
+                        Err(s3_read_error(id, "Failed to read bucket", err))
                     }
                 }
             }
@@ -419,7 +417,7 @@ impl AwsProvider {
         &self,
         id: &ResourceId,
         identifier: &str,
-    ) -> ProviderResult<Value> {
+    ) -> Result<Value, AwsReadError> {
         match self
             .s3_client
             .get_bucket_tagging()
@@ -439,8 +437,7 @@ impl AwsProvider {
             }
             Err(err) => {
                 if !is_s3_not_configured_error(&err, "NoSuchTagSet") {
-                    return Err(api_error_with_meta("Failed to read bucket tagging", err)
-                        .for_resource(id.clone()));
+                    return Err(s3_read_error(id, "Failed to read bucket tagging", err));
                 }
                 Ok(empty_map_value())
             }
@@ -701,6 +698,32 @@ fn classify_head_bucket_status(status: u16, is_not_found_error: bool) -> HeadBuc
     } else {
         HeadBucketErrorKind::Other
     }
+}
+
+/// Classify a failed S3 read call whose bucket is the resource's own identifier.
+/// `NoSuchBucket` means the resource keyed by this bucket is gone; every other error,
+/// including a sub-configuration being absent, stays a provider error.
+pub(crate) fn s3_read_error<E>(
+    id: &ResourceId,
+    context: &'static str,
+    err: carina_aws_types::sdk::s3::error::SdkError<E>,
+) -> AwsReadError
+where
+    E: std::error::Error
+        + crate::aws_operation::DecidedOperationError
+        + aws_smithy_types::error::metadata::ProvideErrorMetadata
+        + aws_smithy_types::retry::ProvideErrorKind
+        + Send
+        + Sync
+        + 'static,
+{
+    // Seen on S3 (ap-northeast-1, 2026-12): GetBucketTagging returned 404 NoSuchBucket
+    // for a bucket HeadBucket still reported (carina-rs/carina-provider-aws#738).
+    // Measured ap-northeast-1, 2026-12-15: GetBucketTagging, GetPublicAccessBlock,
+    // and GetBucketPolicy return NoSuchBucket for missing buckets.
+    classify_own_read_error(id, context, err, |error| {
+        aws_smithy_types::error::metadata::ProvideErrorMetadata::code(error) == Some("NoSuchBucket")
+    })
 }
 
 /// Check if an S3 SDK error is a "not configured" error that should be silently ignored.

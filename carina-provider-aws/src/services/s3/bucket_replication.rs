@@ -22,7 +22,7 @@ use crate::read_models_generated::S3BucketReplicationConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketReplicationConfigurationCreateInput, S3BucketReplicationConfigurationUpdateInput,
 };
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 /// Insert the provider's canonical V2 replication default into authored
 /// rules. The authored schema permits omission; normalization and read-back
@@ -82,14 +82,10 @@ impl AwsProvider {
                 found_managed_read(id, applied_identifier, model)
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "ReplicationConfigurationNotFoundError")
-                    || is_s3_not_configured_error(&e, "NoSuchBucket")
-                {
+                if is_s3_not_configured_error(&e, "ReplicationConfigurationNotFoundError") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get bucket replication", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(s3_read_error(id, "Failed to get bucket replication", e))
             }
         }
     }

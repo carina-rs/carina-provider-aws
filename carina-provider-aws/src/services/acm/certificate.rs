@@ -35,7 +35,7 @@ use crate::helpers::{enum_attr_error, send_aws_operation_with_token};
 use crate::provider::CreateCompletion;
 use crate::provider_generated::AcmCertificateReadFields;
 use crate::read_back::{ReadBackKind, ReadBackRequirements};
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AwsReadError, classify_own_read_error, found_managed_read};
 use crate::read_models_generated::{AcmCertificateReadModel, AcmCertificateReadModelSupplement};
 use crate::send_models_generated::{AcmCertificateCreateInput, AcmCertificateUpdateInput};
 
@@ -617,9 +617,12 @@ impl AwsProvider {
                     id,
                     identifier,
                     fallback,
-                    Err(api_error_with_meta("DescribeCertificate failed", error)
-                        .for_resource(id.clone())
-                        .into()),
+                    Err(classify_own_read_error(
+                        id,
+                        "DescribeCertificate failed",
+                        error,
+                        |error| error.is_resource_not_found_exception(),
+                    )),
                     requirements,
                 );
             }
@@ -682,7 +685,12 @@ impl AwsProvider {
             .send()
             .await
             .map_err(|e| {
-                api_error_with_meta("DescribeCertificate failed", e).for_resource(id.clone())
+                // ResourceNotFoundException is from the ACM Smithy model.
+                // Measured ap-northeast-1, 2026-12-15: DescribeCertificate and
+                // ListTagsForCertificate for an unknown ARN return ResourceNotFoundException.
+                classify_own_read_error(id, "DescribeCertificate failed", e, |error| {
+                    error.is_resource_not_found_exception()
+                })
             })?;
         self.read_acm_certificate_from_detail(id, applied_identifier, output.certificate())
             .await
@@ -715,7 +723,9 @@ impl AwsProvider {
             .send()
             .await
             .map_err(|e| {
-                api_error_with_meta("ListTagsForCertificate failed", e).for_resource(id.clone())
+                classify_own_read_error(id, "ListTagsForCertificate failed", e, |error| {
+                    error.is_resource_not_found_exception()
+                })
             })?;
         let mut tag_map = IndexMap::new();
         for tag in tag_output.tags() {

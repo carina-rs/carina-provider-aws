@@ -1336,6 +1336,19 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        match self.read_managed_dispatch(id, identifier).await {
+            Err(AwsReadError::Absent(_)) => Ok(ReadOutcome::not_found(id.clone())),
+            Err(AwsReadError::Incomplete(error)) => Err(AwsReadError::Incomplete(error)),
+            Err(AwsReadError::Provider(error)) => Err(AwsReadError::Provider(error)),
+            Ok(outcome) => Ok(outcome),
+        }
+    }
+
+    async fn read_managed_dispatch(
+        &self,
+        id: &ResourceId,
+        identifier: &AppliedIdentifier,
+    ) -> Result<ReadOutcome, AwsReadError> {
         match id.resource_type.as_str() {
             "s3.Bucket" => self.read_s3_bucket(id, identifier).await,
             "s3.BucketPolicy" => self.read_s3_bucket_policy(id, identifier).await,

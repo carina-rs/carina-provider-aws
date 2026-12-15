@@ -14,6 +14,7 @@ use crate::read_models_generated::Ec2VpcPeeringConnectionReadModelSupplement;
 use crate::send_models_generated::{
     Ec2VpcPeeringConnectionCreateInput, Ec2VpcPeeringConnectionUpdateInput,
 };
+use crate::services::ec2::vpc::ec2_read_error;
 
 impl AwsProvider {
     /// Read an EC2 VPC Peering Connection
@@ -31,10 +32,7 @@ impl AwsProvider {
             .vpc_peering_connection_ids(identifier)
             .send()
             .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe VPC peering connections", e)
-                    .for_resource(id.clone())
-            })?;
+            .map_err(|e| ec2_read_error(id, "Failed to describe VPC peering connections", e))?;
 
         if let Some(pcx) = result.vpc_peering_connections().first() {
             // Skip deleted/failed peering connections

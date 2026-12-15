@@ -13,6 +13,7 @@ use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::{
     Ec2SecurityGroupEgressReadModelSupplement, Ec2SecurityGroupIngressReadModelSupplement,
 };
+use crate::services::ec2::vpc::ec2_read_error;
 
 pub(crate) struct SecurityGroupRuleSendInput {
     pub(crate) cidr_ip: Option<String>,
@@ -96,10 +97,32 @@ impl AwsProvider {
         for rule_id in &rule_ids {
             req = req.security_group_rule_ids(*rule_id);
         }
-        let result = req.send().await.map_err(|e| {
-            api_error_with_meta("Failed to describe security group rules", e)
-                .for_resource(id.clone())
-        })?;
+        let context = "Failed to describe security group rules";
+        let result = match req.send().await {
+            Ok(result) => result,
+            Err(error) => {
+                let batch_error = ec2_read_error(id, context, error);
+                if rule_ids.len() > 1 && matches!(batch_error, AwsReadError::Absent(_)) {
+                    // Measured ap-northeast-1, 2026-12-16: with two rule IDs and
+                    // only one revoked, the batch returns
+                    // InvalidSecurityGroupRuleId.NotFound, while describing the
+                    // remaining ID alone succeeds. Require every ID to be absent.
+                    for rule_id in &rule_ids {
+                        let result = self
+                            .ec2_client
+                            .describe_security_group_rules()
+                            .security_group_rule_ids(*rule_id)
+                            .send()
+                            .await
+                            .map_err(|error| ec2_read_error(id, context, error));
+                        if !matches!(result, Err(AwsReadError::Absent(_))) {
+                            return Err(batch_error.into_provider_error().into());
+                        }
+                    }
+                }
+                return Err(batch_error);
+            }
+        };
         let rules: Vec<_> = result
             .security_group_rules()
             .iter()

@@ -24,7 +24,9 @@ use carina_plugin_sdk::{DesiredInputs, DesiredScalar, DesiredValue, NativeDesire
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
+use crate::read_model::{
+    AwsReadError, IncompleteRead, classify_own_read_error, found_managed_read,
+};
 use crate::read_models_generated::SqsQueueReadModel;
 use crate::send_models_generated::{SqsQueueCreateInput, SqsQueueUpdateInput};
 // IAM policy doc Struct↔JSON converters are borrowed via pub(crate)
@@ -761,9 +763,12 @@ impl AwsProvider {
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                return Err(api_error_with_meta("Failed to get queue attributes", err)
-                    .for_resource(id.clone())
-                    .into());
+                return Err(classify_own_read_error(
+                    id,
+                    "Failed to get queue attributes",
+                    err,
+                    |error| error.is_queue_does_not_exist(),
+                ));
             }
         };
 
@@ -786,11 +791,16 @@ impl AwsProvider {
             .send()
             .await
             .map_err(|error| {
-                api_error_with_meta(
+                // QueueDoesNotExist is from the SQS Smithy model.
+                // Measured ap-northeast-1, 2026-12-15: ListQueueTags for a missing
+                // queue in the caller's account returns AWS.SimpleQueueService.NonExistentQueue.
+                // The SDK's JSON 1.0 deserializer maps that code to QueueDoesNotExist.
+                classify_own_read_error(
+                    id,
                     "ListQueueTags failed; ensure sqs:ListQueueTags is allowed",
                     error,
+                    |error| error.is_queue_does_not_exist(),
                 )
-                .for_resource(id.clone())
             })?;
         let mut tags = IndexMap::new();
         if let Some(returned_tags) = tags_output.tags() {

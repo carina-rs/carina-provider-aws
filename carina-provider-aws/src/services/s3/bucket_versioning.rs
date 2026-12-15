@@ -8,7 +8,7 @@ use crate::provider::TypedCreateCompletion;
 use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketVersioningReadModel;
 use crate::send_models_generated::{S3BucketVersioningCreateInput, S3BucketVersioningUpdateInput};
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::s3_read_error;
 use crate::services::s3::{InvalidBucketStateReason, classify_invalid_bucket_state};
 use carina_aws_types::sdk::s3::error::ProvideErrorMetadata;
 use carina_aws_types::sdk::s3::operation::put_bucket_versioning::PutBucketVersioningError;
@@ -55,14 +55,7 @@ impl AwsProvider {
                 };
                 found_managed_read(id, applied_identifier, model)
             }
-            Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchBucket") {
-                    return Ok(ReadOutcome::not_found(id.clone()));
-                }
-                Err(api_error_with_meta("Failed to get bucket versioning", e)
-                    .for_resource(id.clone())
-                    .into())
-            }
+            Err(e) => Err(s3_read_error(id, "Failed to get bucket versioning", e)),
         }
     }
 

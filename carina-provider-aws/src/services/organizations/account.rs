@@ -14,7 +14,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::CreatePoll;
 use crate::provider::CreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AwsReadError, classify_own_read_error, found_managed_read};
 use crate::read_models_generated::OrganizationsAccountReadModelSupplement;
 use crate::send_models_generated::{
     OrganizationsAccountCreateInput, OrganizationsAccountUpdateInput,
@@ -74,8 +74,15 @@ impl AwsProvider {
                         .send()
                         .await
                         .map_err(|error| {
-                            api_error_with_meta("Failed to list account tags", error)
-                                .for_resource(id.clone())
+                            // TargetNotFoundException is from the Organizations
+                            // Smithy model, not measured. ListTagsForResource
+                            // targets the account's own identifier.
+                            classify_own_read_error(
+                                id,
+                                "Failed to list account tags",
+                                error,
+                                |error| error.is_target_not_found_exception(),
+                            )
                         })?;
                     let mut tag_map = IndexMap::new();
                     for tag in tags_response.tags() {
@@ -106,9 +113,12 @@ impl AwsProvider {
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to describe account", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(classify_own_read_error(
+                    id,
+                    "Failed to describe account",
+                    e,
+                    |_| false,
+                ))
             }
         }
     }

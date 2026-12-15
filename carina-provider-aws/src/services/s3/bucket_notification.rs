@@ -20,7 +20,7 @@ use crate::read_models_generated::S3BucketNotificationConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketNotificationConfigurationCreateInput, S3BucketNotificationConfigurationUpdateInput,
 };
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_notification_configuration(
@@ -72,16 +72,11 @@ impl AwsProvider {
                     },
                 )
             }
-            Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchBucket") {
-                    return Ok(ReadOutcome::not_found(id.clone()));
-                }
-                Err(
-                    api_error_with_meta("Failed to get bucket notification configuration", e)
-                        .for_resource(id.clone())
-                        .into(),
-                )
-            }
+            Err(e) => Err(s3_read_error(
+                id,
+                "Failed to get bucket notification configuration",
+                e,
+            )),
         }
     }
 

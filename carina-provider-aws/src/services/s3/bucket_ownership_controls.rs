@@ -16,7 +16,7 @@ use crate::read_models_generated::S3BucketOwnershipControlsReadModel;
 use crate::send_models_generated::{
     S3BucketOwnershipControlsCreateInput, S3BucketOwnershipControlsUpdateInput,
 };
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_ownership_controls(
@@ -52,16 +52,14 @@ impl AwsProvider {
                 found_managed_read(id, applied_identifier, model)
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "OwnershipControlsNotFoundError")
-                    || is_s3_not_configured_error(&e, "NoSuchBucket")
-                {
+                if is_s3_not_configured_error(&e, "OwnershipControlsNotFoundError") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(
-                    api_error_with_meta("Failed to get bucket ownership controls", e)
-                        .for_resource(id.clone())
-                        .into(),
-                )
+                Err(s3_read_error(
+                    id,
+                    "Failed to get bucket ownership controls",
+                    e,
+                ))
             }
         }
     }

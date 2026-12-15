@@ -18,7 +18,7 @@ use crate::provider::TypedCreateCompletion;
 use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketLoggingReadModel;
 use crate::send_models_generated::{S3BucketLoggingCreateInput, S3BucketLoggingUpdateInput};
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_logging(
@@ -57,14 +57,7 @@ impl AwsProvider {
                     },
                 )
             }
-            Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchBucket") {
-                    return Ok(ReadOutcome::not_found(id.clone()));
-                }
-                Err(api_error_with_meta("Failed to get bucket logging", e)
-                    .for_resource(id.clone())
-                    .into())
-            }
+            Err(e) => Err(s3_read_error(id, "Failed to get bucket logging", e)),
         }
     }
 

@@ -10,6 +10,7 @@ use crate::provider::TypedCreateCompletion;
 use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::Ec2RouteReadModelSupplement;
 use crate::send_models_generated::{Ec2RouteCreateInput, Ec2RouteUpdateInput};
+use crate::services::ec2::vpc::ec2_read_error;
 
 impl AwsProvider {
     /// Read an EC2 Route (routes are identified by route_table_id + destination)
@@ -33,9 +34,7 @@ impl AwsProvider {
             .route_table_ids(route_table_id)
             .send()
             .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe route table", e).for_resource(id.clone())
-            })?;
+            .map_err(|e| ec2_read_error(id, "Failed to describe route table", e))?;
 
         if let Some(rt) = result.route_tables().first() {
             // Find the route matching destination_cidr_block

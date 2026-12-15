@@ -14,7 +14,7 @@ use crate::provider::TypedCreateCompletion;
 use crate::read_model::{AwsReadError, found_managed_read};
 use crate::read_models_generated::S3BucketAclReadModel;
 use crate::send_models_generated::{S3BucketAclCreateInput, S3BucketAclUpdateInput};
-use crate::services::s3::bucket::is_s3_not_configured_error;
+use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
 
 /// AWS group URIs used to identify canned-ACL grant patterns.
 const URI_ALL_USERS: &str = "http://acs.amazonaws.com/groups/global/AllUsers";
@@ -137,14 +137,7 @@ impl AwsProvider {
                 };
                 found_managed_read(id, applied_identifier, model)
             }
-            Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchBucket") {
-                    return Ok(ReadOutcome::not_found(id.clone()));
-                }
-                Err(api_error_with_meta("Failed to get bucket ACL", e)
-                    .for_resource(id.clone())
-                    .into())
-            }
+            Err(e) => Err(s3_read_error(id, "Failed to get bucket ACL", e)),
         }
     }
 

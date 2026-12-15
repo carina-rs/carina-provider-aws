@@ -13,6 +13,8 @@ use carina_core::resource::{
 };
 use carina_core::schema::{ResourceSchema, ValidatedResourceSchema};
 
+use crate::error_helpers::{AwsSdkError, api_error_with_meta};
+
 /// Require available values before crossing into the provider's live-value APIs.
 pub(crate) fn live_attributes(
     id: &ResourceId,
@@ -46,11 +48,57 @@ pub(crate) struct IncompleteRead {
     pub(crate) attribute: &'static str,
 }
 
-/// Preserve incomplete reads until the caller chooses its read policy.
+/// The resource identified by the read's own identifier no longer exists.
+/// Built only by the own-read classifier from an SDK error of a call keyed on
+/// that identifier; never from a sub-configuration being absent.
+#[derive(Debug)]
+pub(crate) struct ResourceAbsent {
+    id: ResourceId,
+    error: ProviderError,
+}
+
+impl ResourceAbsent {
+    fn new(id: ResourceId, error: ProviderError) -> Self {
+        Self { id, error }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(id: ResourceId, error: ProviderError) -> Self {
+        Self::new(id, error)
+    }
+}
+
+/// Preserve absent and incomplete reads until the caller chooses its read policy.
 #[derive(Debug)]
 pub(crate) enum AwsReadError {
+    Absent(ResourceAbsent),
     Incomplete(IncompleteRead),
     Provider(ProviderError),
+}
+
+/// Classify only errors from calls targeting the resource's own identifier.
+pub(crate) fn classify_own_read_error<E>(
+    id: &ResourceId,
+    context: &'static str,
+    err: AwsSdkError<E>,
+    is_resource_absent: impl FnOnce(&E) -> bool,
+) -> AwsReadError
+where
+    E: std::error::Error
+        + crate::aws_operation::DecidedOperationError
+        + aws_smithy_types::error::metadata::ProvideErrorMetadata
+        + aws_smithy_types::retry::ProvideErrorKind
+        + Send
+        + Sync
+        + 'static,
+{
+    let absent = err.as_service_error().is_some_and(is_resource_absent);
+    let error = api_error_with_meta(context, err).for_resource(id.clone());
+    if absent {
+        AwsReadError::Absent(ResourceAbsent::new(id.clone(), error))
+    } else {
+        AwsReadError::Provider(error)
+    }
 }
 
 impl From<ProviderError> for AwsReadError {
@@ -68,6 +116,7 @@ impl From<IncompleteRead> for AwsReadError {
 impl AwsReadError {
     pub(crate) fn into_provider_error(self) -> ProviderError {
         match self {
+            Self::Absent(ResourceAbsent { id, error }) => error.for_resource(id),
             Self::Incomplete(IncompleteRead { id, attribute }) => ProviderError::internal(format!(
                 "AWS read omitted required canonical attribute {attribute}"
             ))
@@ -78,6 +127,11 @@ impl AwsReadError {
 
     fn for_resource(self, id: ResourceId) -> Self {
         match self {
+            Self::Absent(mut absent) => {
+                absent.error = absent.error.for_resource(id.clone());
+                absent.id = id;
+                Self::Absent(absent)
+            }
             Self::Incomplete(error) => Self::Incomplete(IncompleteRead { id, ..error }),
             Self::Provider(error) => Self::Provider(error.for_resource(id)),
         }
@@ -250,6 +304,77 @@ mod tests {
     use carina_core::resource::{ConcreteValue, Value};
 
     use super::validate_read_attributes;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn absent_error_preserves_its_type_and_details_when_rebound_to_a_resource() {
+        use super::{AwsReadError, ResourceAbsent};
+        use carina_core::provider::ProviderError;
+        use carina_core::resource::ResourceId;
+        use carina_core::test_utils::provider_text::BindProviderText;
+
+        let original = ResourceId::with_provider_identity("aws", "s3.Bucket", "original", None);
+        let rebound = ResourceId::with_provider_identity("aws", "s3.Bucket", "rebound", None);
+        let provider_error = ProviderError::not_found_caused_by(
+            "Failed to read bucket tagging",
+            std::io::Error::other("The specified bucket does not exist"),
+        )
+        .with_operation("s3.GetBucketTagging")
+        .with_status(404)
+        .with_code("NoSuchBucket")
+        .with_request_id("test-request")
+        .for_resource(original.clone());
+        let error = AwsReadError::Absent(ResourceAbsent::new(original, provider_error))
+            .for_resource(rebound.clone());
+        let AwsReadError::Absent(absent) = error else {
+            panic!("rebinding must preserve typed absence");
+        };
+        assert_eq!(absent.id, rebound);
+        assert_eq!(
+            absent
+                .error
+                .detail()
+                .resource_id
+                .as_ref()
+                .map(|id| id.as_resource_id()),
+            Some(&rebound)
+        );
+        let error = AwsReadError::Absent(absent).into_provider_error();
+        assert_eq!(
+            error
+                .detail()
+                .resource_id
+                .as_ref()
+                .map(|id| id.as_resource_id()),
+            Some(&rebound)
+        );
+        assert!(matches!(error, ProviderError::NotFound(_)));
+        let error = error.into_host_for_test();
+        let wire = error.to_wire();
+        assert_eq!(wire.message, "Failed to read bucket tagging");
+        assert_eq!(wire.operation.as_deref(), Some("s3.GetBucketTagging"));
+        assert_eq!(wire.status, Some(404));
+        assert_eq!(wire.code.as_deref(), Some("NoSuchBucket"));
+        assert_eq!(wire.request_id.as_deref(), Some("test-request"));
+        assert!(
+            wire.cause
+                .unwrap()
+                .contains("The specified bucket does not exist")
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn provider_not_found_does_not_imply_typed_resource_absence() {
+        use super::AwsReadError;
+        use carina_core::provider::ProviderError;
+
+        let error = AwsReadError::from(ProviderError::not_found("sub-configuration is absent"));
+        assert!(matches!(
+            error,
+            AwsReadError::Provider(ProviderError::NotFound(_))
+        ));
+    }
 
     #[test]
     fn aws_enum_value_newer_than_the_schema_is_preserved() {
