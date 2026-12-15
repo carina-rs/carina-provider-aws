@@ -113,11 +113,12 @@ carina_previous_release_prepare() {
     local candidate_version="" metadata carina_tag provider_tag provider_version provider_details
     local carina_worktree provider_worktree
     local previous_bin="${CARINA_PREVIOUS_BIN:-}" previous_wasm="${CARINA_PREVIOUS_PROVIDER_WASM:-}"
+    local previous_awscc_wasm="${CARINA_PREVIOUS_AWSCC_WASM:-}"
     local bin_origin="local build" wasm_origin="local build"
 
     provider_repository=$(_carina_previous_release_repository_root "$1") || return 1
     carina_repository=$(_carina_previous_release_repository_root "${CARINA_REPO:-$(resolve_sibling_base)/carina}") || return 1
-    # Validate both overrides before doing any worktree or build work.
+    # Validate overrides before doing any worktree or build work.
     if [ -n "$previous_bin" ]; then
         _carina_previous_release_file "$previous_bin" executable previous_bin CARINA_PREVIOUS_BIN || return 1
         bin_origin="prebuilt override"
@@ -125,6 +126,9 @@ carina_previous_release_prepare() {
     if [ -n "$previous_wasm" ]; then
         _carina_previous_release_file "$previous_wasm" readable previous_wasm CARINA_PREVIOUS_PROVIDER_WASM || return 1
         wasm_origin="prebuilt override"
+    fi
+    if [ -n "$previous_awscc_wasm" ]; then
+        _carina_previous_release_file "$previous_awscc_wasm" readable previous_awscc_wasm CARINA_PREVIOUS_AWSCC_WASM || return 1
     fi
     if [ "${CARINA_PREVIOUS_NO_FETCH:-}" != 1 ]; then
         for repository in "$carina_repository" "$provider_repository"; do
@@ -323,17 +327,25 @@ PY
     CARINA_PREVIOUS_PROVIDER_TAG="$provider_tag"
     export CARINA_PREVIOUS_BIN CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_PROVIDER_VERSION
     export CARINA_PREVIOUS_CARINA_TAG CARINA_PREVIOUS_PROVIDER_TAG
+    if [ -n "$previous_awscc_wasm" ]; then
+        CARINA_PREVIOUS_AWSCC_WASM="$previous_awscc_wasm"
+        export CARINA_PREVIOUS_AWSCC_WASM
+    fi
     if declare -F export_local_provider_trust >/dev/null; then
         export_local_provider_trust || return 1
     fi
     echo "Previous release: carina $carina_tag ($bin_origin), provider $provider_tag ($wasm_origin)"
+    if [ -n "$previous_awscc_wasm" ]; then
+        echo "Previous awscc: $CARINA_PREVIOUS_AWSCC_WASM (CARINA_PREVIOUS_AWSCC_WASM)"
+    fi
     if [ -n "$provider_details" ]; then
         printf '%s\n' "$provider_details"
     fi
 }
 
-# Replace only the adjacent source/version lines inserted at the start of the
-# provider block by _inject_provider_source_filter. Other sources are untouched.
+# Replace only the source/version lines inserted at the start of the provider
+# block by _inject_provider_source_filter. An empty awscc version rewrites source only.
+# Other sources are untouched.
 # Args: work_dir wasm version [provider_name, default aws]
 carina_use_provider_build() {
     python3 - "$1" "$2" "$3" "${4:-aws}" <<'PY'
@@ -343,14 +355,17 @@ import re
 import sys
 
 work_dir, wasm, version, provider = sys.argv[1:]
-pattern = re.compile(r'(^provider ' + re.escape(provider) + r' \{\n)'
-                     r'  source = "file://[^"\n]*"\n  version = "[^"\n]*"', re.MULTILINE)
+pattern = r'(^provider ' + re.escape(provider) + r' \{\n)  source = "file://[^"\n]*"'
+replacement = "  source = " + json.dumps("file://" + wasm)
+if version or provider != "awscc":
+    pattern += r'\n  version = "[^"\n]*"'
+    replacement += "\n  version = " + json.dumps(version)
+pattern = re.compile(pattern, re.MULTILINE)
 try:
     replacements = 0
     for path in Path(work_dir).rglob("*.crn"):
         original = path.read_text()
-        updated, count = pattern.subn(lambda match: match[1] + "  source = " + json.dumps("file://" + wasm)
-                                     + "\n  version = " + json.dumps(version), original)
+        updated, count = pattern.subn(lambda match: match[1] + replacement, original)
         replacements += count
         if updated != original:
             path.write_text(updated)
@@ -360,6 +375,28 @@ except (OSError, UnicodeError, ValueError) as error:
     print(f"ERROR: cannot switch provider build: {error}", file=sys.stderr)
     sys.exit(1)
 PY
+}
+
+# Args: work_dir
+carina_use_previous_release_providers() {
+    local work_dir="$1"
+    carina_use_provider_build "$work_dir" "$CARINA_PREVIOUS_PROVIDER_WASM" "$CARINA_PREVIOUS_PROVIDER_VERSION" || return 1
+    if grep -rq --include='*.crn' '^provider awscc {' "$work_dir"; then
+        if [ -z "${CARINA_PREVIOUS_AWSCC_WASM:-}" ]; then
+            echo "ERROR: fixture uses awscc but CARINA_PREVIOUS_AWSCC_WASM is not set; refusing to run the previous carina with the candidate awscc" >&2
+            return 1
+        fi
+        carina_use_provider_build "$work_dir" "$CARINA_PREVIOUS_AWSCC_WASM" "" awscc || return 1
+    fi
+}
+
+# Args: work_dir
+carina_use_candidate_providers() {
+    local work_dir="$1"
+    carina_use_provider_build "$work_dir" "$_TEST_AWS_WASM" "$PROVIDER_VERSION" || return 1
+    if grep -rq --include='*.crn' '^provider awscc {' "$work_dir"; then
+        carina_use_provider_build "$work_dir" "$_TEST_AWSCC_WASM" "" awscc || return 1
+    fi
 }
 
 # Reporting only: the local backend's actual file location was not measured by

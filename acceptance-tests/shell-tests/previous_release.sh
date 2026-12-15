@@ -21,8 +21,11 @@ export CARINA_PREVIOUS_NO_FETCH=1
 PREBUILT_BIN="$TEST_TMP/previous-carina"
 PREBUILT_WASM="$TEST_TMP/previous.wasm"
 CANDIDATE_WASM="$TEST_TMP/candidate.wasm"
+PREBUILT_AWSCC_WASM="$TEST_TMP/previous-awscc.wasm"
+CANDIDATE_AWSCC_WASM="$TEST_TMP/candidate-awscc.wasm"
 mkdir -p "$CARINA_REPO" "$PROVIDER_REPO" "$TEST_TMP/bin"
-touch "$BUILD_LOG" "$GIT_LOG" "$CANDIDATE_LOG" "$PREBUILT_WASM" "$CANDIDATE_WASM"
+touch "$BUILD_LOG" "$GIT_LOG" "$CANDIDATE_LOG" "$PREBUILT_WASM" "$CANDIDATE_WASM" \
+    "$PREBUILT_AWSCC_WASM" "$CANDIDATE_AWSCC_WASM"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 assert_equal() { [ "$2" = "$3" ] || fail "$1: expected '$2', got '$3'"; }
@@ -204,7 +207,7 @@ export PATH="$TEST_TMP/bin:$PATH"
 
 reset_case() {
     unset CARINA_PREVIOUS_TAG CARINA_PREVIOUS_PROVIDER_TAG CARINA_PREVIOUS_CARINA_TAG
-    unset CARINA_PREVIOUS_BIN CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_PROVIDER_VERSION
+    unset CARINA_PREVIOUS_BIN CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_PROVIDER_VERSION CARINA_PREVIOUS_AWSCC_WASM
     unset STUB_HEAVY_FAIL STUB_CARGO_FAIL STUB_CANDIDATE_COMMIT STUB_CANDIDATE_OUTPUT
     unset STUB_PREVIOUS_VERSION STUB_FETCH_FAIL_REPO
     export CARINA_PREVIOUS_NO_FETCH=1
@@ -245,6 +248,20 @@ prepare() { carina_previous_release_prepare "$PROVIDER_REPO" carina-provider-aws
     assert_no_build
 )
 echo "PASS: candidate at v0.19.0 selects v0.18.0 and provider v0.13.0 with protocol details and prebuilt overrides"
+
+(
+    prebuilt_case
+    cd "$TEST_TMP"
+    CARINA_PREVIOUS_AWSCC_WASM=previous-awscc.wasm
+    prepare > "$TEST_TMP/selection-awscc"
+    assert_equal "previous awscc normalized and exported" "$PREBUILT_AWSCC_WASM" \
+        "$(bash -c 'echo "$CARINA_PREVIOUS_AWSCC_WASM"')"
+    assert_equal "awscc adds one selection line" 3 "$(wc -l < "$TEST_TMP/selection-awscc" | tr -d ' ')"
+    grep -Fx "Previous awscc: $PREBUILT_AWSCC_WASM (CARINA_PREVIOUS_AWSCC_WASM)" \
+        "$TEST_TMP/selection-awscc" >/dev/null || fail "missing previous awscc selection line"
+    assert_no_build
+)
+echo "PASS: explicit previous awscc is normalized, exported and reported without a build"
 
 (
     prebuilt_case
@@ -466,6 +483,11 @@ echo "PASS: prebuilt carina must report the selected version, including explicit
     CARINA_PREVIOUS_BIN="$PREBUILT_BIN"
     CARINA_PREVIOUS_PROVIDER_WASM="$TEST_TMP/missing.wasm"
     assert_fails 'existing readable file' prepare
+    CARINA_PREVIOUS_PROVIDER_WASM="$PREBUILT_WASM"
+    for bad_path in "$TEST_TMP/missing-awscc.wasm" "$TEST_TMP"; do
+        CARINA_PREVIOUS_AWSCC_WASM="$bad_path"
+        assert_fails 'CARINA_PREVIOUS_AWSCC_WASM must name an existing readable file' prepare
+    done
     assert_no_build
 )
 echo "PASS: missing or non-executable prebuilt overrides fail without building"
@@ -623,22 +645,31 @@ echo "PASS: build paths and arguments, cached builds, worktree HEAD validation, 
     unset CARINA_PREVIOUS_PROVIDER_WASM
     export PROJECT_ROOT="$PROVIDER_REPO"
     _TEST_AWS_WASM="$CANDIDATE_WASM"
-    _TEST_AWSCC_WASM=""
+    _TEST_AWSCC_WASM="$CANDIDATE_AWSCC_WASM"
     CARINA_TRUST_LOCAL_PROVIDER='operator=github'
     CARINA_ACCEPT_EGRESS='github.com/operator/provider'
     source "$SCRIPT_DIR/../shared/_provider_env.sh"
     CARINA_PREVIOUS_PROVIDER_WASM="$PREBUILT_WASM"
+    CARINA_PREVIOUS_AWSCC_WASM="$PREBUILT_AWSCC_WASM"
     prepare >/dev/null
-    expected_trust="operator=github:$CANDIDATE_WASM=aws:$PREBUILT_WASM=aws"
-    expected_egress="github.com/operator/provider,file://$CANDIDATE_WASM,file://$PREBUILT_WASM"
+    expected_trust="operator=github:$CANDIDATE_WASM=aws:$CANDIDATE_AWSCC_WASM=aws:$PREBUILT_WASM=aws:$PREBUILT_AWSCC_WASM=aws"
+    expected_egress="github.com/operator/provider,file://$CANDIDATE_WASM,file://$CANDIDATE_AWSCC_WASM,file://$PREBUILT_WASM,file://$PREBUILT_AWSCC_WASM"
     assert_equal "previous provider trust" "$expected_trust" "$CARINA_TRUST_LOCAL_PROVIDER"
     assert_equal "previous provider egress" "$expected_egress" "$CARINA_ACCEPT_EGRESS"
+    assert_equal "previous providers exported trust and egress" "$expected_trust|$expected_egress" \
+        "$(bash -c 'echo "$CARINA_TRUST_LOCAL_PROVIDER|$CARINA_ACCEPT_EGRESS"')"
     export_local_provider_trust
     assert_equal "trust refresh is idempotent" "$expected_trust" "$CARINA_TRUST_LOCAL_PROVIDER"
     for bad_name in 'prev:bad.wasm' 'prev,bad.wasm'; do
         CARINA_PREVIOUS_PROVIDER_WASM="$TEST_TMP/$bad_name"
         touch "$CARINA_PREVIOUS_PROVIDER_WASM"
         assert_fails 'CARINA_PREVIOUS_PROVIDER_WASM provider WASM path contains' export_local_provider_trust
+    done
+    CARINA_PREVIOUS_PROVIDER_WASM="$PREBUILT_WASM"
+    for bad_name in 'prev-awscc:bad.wasm' 'prev-awscc,bad.wasm'; do
+        CARINA_PREVIOUS_AWSCC_WASM="$TEST_TMP/$bad_name"
+        touch "$CARINA_PREVIOUS_AWSCC_WASM"
+        assert_fails 'CARINA_PREVIOUS_AWSCC_WASM provider WASM path contains' export_local_provider_trust
     done
 
     mkdir -p "$TEST_TMP/configs/nested"
@@ -700,6 +731,54 @@ CRN
 echo "PASS: previous provider trust, scoped recursive rewrite, idempotence, restore and zero-match errors"
 
 (
+    prebuilt_case
+    CARINA_PREVIOUS_PROVIDER_VERSION=0.13.0
+    CARINA_PREVIOUS_AWSCC_WASM="$PREBUILT_AWSCC_WASM"
+    PROJECT_ROOT="$PROVIDER_REPO"
+    _TEST_AWS_WASM="$CANDIDATE_WASM"
+    _TEST_AWSCC_WASM="$CANDIDATE_AWSCC_WASM"
+    unset CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_EGRESS
+    source "$SCRIPT_DIR/../shared/_provider_env.sh"
+    mkdir -p "$TEST_TMP/mixed-configs/nested" "$TEST_TMP/aws-only"
+    printf 'provider aws {\n}\nprovider awscc {\n}\n' | \
+        _inject_provider_source_filter > "$TEST_TMP/mixed-configs/main.crn"
+    cp "$TEST_TMP/mixed-configs/main.crn" "$TEST_TMP/candidate-config.crn"
+    cp "$TEST_TMP/mixed-configs/main.crn" "$TEST_TMP/mixed-configs/nested/second.crn"
+    cat > "$TEST_TMP/previous-config.crn" <<CRN
+provider aws {
+  source = "file://$PREBUILT_WASM"
+  version = "0.13.0"
+}
+provider awscc {
+  source = "file://$PREBUILT_AWSCC_WASM"
+}
+CRN
+    carina_use_previous_release_providers "$TEST_TMP/mixed-configs"
+    for crn in main.crn nested/second.crn; do
+        cmp "$TEST_TMP/previous-config.crn" "$TEST_TMP/mixed-configs/$crn" || fail "previous providers not both switched in $crn"
+    done
+    carina_use_candidate_providers "$TEST_TMP/mixed-configs"
+    for crn in main.crn nested/second.crn; do
+        cmp "$TEST_TMP/candidate-config.crn" "$TEST_TMP/mixed-configs/$crn" || fail "candidate providers not both restored in $crn"
+    done
+
+    unset CARINA_PREVIOUS_AWSCC_WASM
+    printf 'provider aws {\n}\n' | _inject_provider_source_filter > "$TEST_TMP/aws-only/main.crn"
+    # Provider blocks outside .crn files must not require the awscc override.
+    printf 'provider awscc {\n}\n' > "$TEST_TMP/aws-only/ignored.txt"
+    carina_use_previous_release_providers "$TEST_TMP/aws-only"
+    grep -Fx "  source = \"file://$PREBUILT_WASM\"" "$TEST_TMP/aws-only/main.crn" >/dev/null || fail "aws-only previous source not switched"
+    grep -Fx '  version = "0.13.0"' "$TEST_TMP/aws-only/main.crn" >/dev/null || fail "aws-only previous version not switched"
+    carina_use_candidate_providers "$TEST_TMP/aws-only"
+    assert_fails 'ERROR: fixture uses awscc but CARINA_PREVIOUS_AWSCC_WASM is not set; refusing to run the previous carina with the candidate awscc' \
+        carina_use_previous_release_providers "$TEST_TMP/mixed-configs"
+    for crn in main.crn nested/second.crn; do
+        grep -Fx "  source = \"file://$CANDIDATE_AWSCC_WASM\"" "$TEST_TMP/mixed-configs/$crn" >/dev/null || fail "missing override changed candidate awscc in $crn"
+    done
+)
+echo "PASS: previous and candidate provider helpers switch both providers and require explicit previous awscc only for awscc fixtures"
+
+(
     mkdir -p "$TEST_TMP/state/nested"
     echo '{"version": 99}' > "$TEST_TMP/state/unrelated.json"
     echo '{"version": 3, "resources": []}' > "$TEST_TMP/state/carina.state.json"
@@ -723,6 +802,7 @@ echo "PASS: raw state version reporting and nonfatal unknown"
 export ORIGINAL_HELPERS="$SCRIPT_DIR/../shared/_helpers.sh"
 export RUNNER_ROOT="$TEST_TMP/runners" RUNNER_PREVIOUS_WASM="$PREBUILT_WASM"
 export RUNNER_CANDIDATE_WASM="$CANDIDATE_WASM"
+export RUNNER_PREVIOUS_AWSCC_WASM="$PREBUILT_AWSCC_WASM" RUNNER_CANDIDATE_AWSCC_WASM="$CANDIDATE_AWSCC_WASM"
 mkdir -p "$RUNNER_ROOT/shared"
 cat > "$RUNNER_ROOT/shared/_helpers.sh" <<'STUB'
 source "$ORIGINAL_HELPERS"
@@ -760,11 +840,18 @@ set -euo pipefail
 release=candidate
 wasm="$RUNNER_CANDIDATE_WASM"
 version="$RUNNER_CANDIDATE_VERSION"
+awscc_wasm="$RUNNER_CANDIDATE_AWSCC_WASM"
 if [[ "$0" == *previous-sim ]]; then
     release=previous
     wasm="$RUNNER_PREVIOUS_WASM"
     version=0.13.0
+    awscc_wasm="$RUNNER_PREVIOUS_AWSCC_WASM"
 fi
+awscc_source=$(sed -n '/^provider awscc {/,/^}/s|^  source = "file://\([^" ]*\)"$|\1|p' main.crn)
+printf '%s:%s:%s\n' "$release" "$1" "$awscc_source" >> "$RUNNER_AWSCC_LOG"
+[ "$awscc_source" = "$awscc_wasm" ] || exit 89
+[[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$awscc_wasm=aws"* ]] || exit 90
+[[ "$CARINA_ACCEPT_EGRESS" == *"file://$awscc_wasm"* ]] || exit 91
 [ "${AWS_PROFILE:-}" = offline-test ] || exit 80
 [ -z "${AWS_ACCESS_KEY_ID:-}${AWS_SECRET_ACCESS_KEY:-}${AWS_SESSION_TOKEN:-}${AWS_SECURITY_TOKEN:-}" ] || exit 81
 grep -Fx "  source = \"file://$wasm\"" main.crn >/dev/null || exit 82
@@ -823,12 +910,12 @@ if [ "$RUNNER_SCENARIO" = exit_cleanup ] || [ "$RUNNER_SCENARIO" = signal_cleanu
     inject_provider_source "$ACTIVE_STEP1" injected_dir
     cp "$injected_dir/main.crn" "$ACTIVE_WORK_DIR/main.crn"
     rm -rf "$injected_dir"
-    carina_use_provider_build "$ACTIVE_WORK_DIR" "$CARINA_PREVIOUS_PROVIDER_WASM" "$CARINA_PREVIOUS_PROVIDER_VERSION"
+    carina_use_previous_release_providers "$ACTIVE_WORK_DIR"
     if [[ "$RUNNER_SCENARIO" == *_handoff_failure ]]; then
         ACTIVE_PREVIOUS_RELEASE=1
         (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_PREVIOUS_BIN" init .)
         (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_PREVIOUS_BIN" apply --auto-approve .)
-        carina_use_provider_build "$ACTIVE_WORK_DIR" "$_TEST_AWS_WASM" "$PROVIDER_VERSION"
+        carina_use_candidate_providers "$ACTIVE_WORK_DIR"
         (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" init .) || true
     fi
     if [[ "$RUNNER_SCENARIO" == signal_* ]]; then
@@ -839,20 +926,24 @@ fi
 run_test fixture "$SCRIPT_DIR/step1.crn" "$SCRIPT_DIR/step2.crn" "Stub release handoff" || true
 [ "$TOTAL_FAILED" -eq 0 ]
 STUB
-    printf 'provider aws {\n}\n' > "$RUNNER_ROOT/$RUNNER_SUITE/step1.crn"
+    printf 'provider aws {\n}\nprovider awscc {\n}\n' > "$RUNNER_ROOT/$RUNNER_SUITE/step1.crn"
     cp "$RUNNER_ROOT/$RUNNER_SUITE/step1.crn" "$RUNNER_ROOT/$RUNNER_SUITE/step2.crn"
-    for RUNNER_SCENARIO in success apply_failure init_failure plan_diff prepare_failure filtered exit_cleanup signal_cleanup exit_handoff_failure signal_handoff_failure; do
+    for RUNNER_SCENARIO in success apply_failure init_failure plan_diff prepare_failure filtered exit_cleanup signal_cleanup exit_handoff_failure signal_handoff_failure missing_awscc; do
         export RUNNER_SCENARIO RUNNER_CASE="$RUNNER_ROOT/$RUNNER_SUITE/$RUNNER_SCENARIO"
-        export RUNNER_LOG="$RUNNER_CASE/commands"
+        export RUNNER_LOG="$RUNNER_CASE/commands" RUNNER_AWSCC_LOG="$RUNNER_CASE/awscc-sources"
         mkdir -p "$RUNNER_CASE"
         : > "$RUNNER_LOG"
+        : > "$RUNNER_AWSCC_LOG"
         runner_filter=fixture
         [ "$RUNNER_SCENARIO" != filtered ] || runner_filter=unmatched
         status=0
         (
             reset_case
             export CARINA_PREVIOUS_RELEASE=1 CARINA_BIN="$RUNNER_ROOT/candidate-sim"
-            export _TEST_AWS_WASM="$RUNNER_CANDIDATE_WASM" _TEST_AWSCC_WASM=""
+            export _TEST_AWS_WASM="$RUNNER_CANDIDATE_WASM" _TEST_AWSCC_WASM="$RUNNER_CANDIDATE_AWSCC_WASM"
+            if [ "$RUNNER_SCENARIO" != missing_awscc ]; then
+                export CARINA_PREVIOUS_AWSCC_WASM="$RUNNER_PREVIOUS_AWSCC_WASM"
+            fi
             export AWS_PROFILE=offline-test AWS_ACCESS_KEY_ID=stale AWS_SECRET_ACCESS_KEY=stale
             export AWS_SESSION_TOKEN=stale AWS_SECURITY_TOKEN=stale
             unset CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_EGRESS
@@ -870,6 +961,16 @@ STUB
             fail "$RUNNER_SUITE $RUNNER_SCENARIO: expected exit $expected_status, got $status"
         fi
         commands=$(cat "$RUNNER_LOG")
+        if [ "$RUNNER_SCENARIO" = missing_awscc ]; then
+            assert_equal "$RUNNER_SUITE missing awscc releases work dir before invoking carina" $'prepare\nrelease' "$commands"
+            [ ! -s "$RUNNER_AWSCC_LOG" ] || fail "$RUNNER_SUITE invoked carina without previous awscc"
+            output=$(cat "$RUNNER_CASE/output")
+            assert_contains "$RUNNER_SUITE missing previous awscc error" "$output" \
+                'ERROR: fixture uses awscc but CARINA_PREVIOUS_AWSCC_WASM is not set; refusing to run the previous carina with the candidate awscc'
+            assert_contains "$RUNNER_SUITE missing previous awscc init failure" "$output" 'step0: init                                             FAIL'
+            echo "PASS: $RUNNER_SUITE missing previous awscc fails init without invoking carina"
+            continue
+        fi
         if [ "$RUNNER_SCENARIO" = prepare_failure ] || [ "$RUNNER_SCENARIO" = filtered ]; then
             assert_equal "$RUNNER_SUITE $RUNNER_SCENARIO exits before any test" prepare "$commands"
             echo "PASS: $RUNNER_SUITE previous-release $RUNNER_SCENARIO exits before any test"
@@ -914,6 +1015,12 @@ STUB
         assert_equal "$RUNNER_SUITE registry released" release "$(tail -1 "$RUNNER_LOG")"
         case "$RUNNER_SCENARIO" in
             success)
+                for invocation in previous:init previous:apply candidate:init candidate:plan candidate:apply; do
+                    expected_awscc="$RUNNER_CANDIDATE_AWSCC_WASM"
+                    [[ "$invocation" != previous:* ]] || expected_awscc="$RUNNER_PREVIOUS_AWSCC_WASM"
+                    grep -Fx "$invocation:$expected_awscc" "$RUNNER_AWSCC_LOG" >/dev/null || \
+                        fail "$RUNNER_SUITE $invocation did not see the expected awscc source"
+                done
                 assert_contains "candidate plan uses detailed exitcode" "$commands" "candidate:plan --detailed-exitcode $RUNNER_CASE/work"
                 assert_contains "candidate applies step 2" "$commands" 'candidate:apply --auto-approve .'
                 output=$(cat "$RUNNER_CASE/output")

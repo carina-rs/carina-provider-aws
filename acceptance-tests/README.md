@@ -27,6 +27,16 @@ provider: `carina init` does not check the provider protocol. The other
 acceptance suites cover loading with locally built providers. Update the pin
 only if the release asset disappears or carina starts refusing to install it.
 
+## Previous-release mode
+
+`CARINA_PREVIOUS_RELEASE=1` makes `in_place_update/run.sh` and
+`create_before_destroy/run.sh` apply step 1 with the previous carina release and
+previous aws provider, then continue with the candidate. When a fixture also uses
+`provider awscc`, set `CARINA_PREVIOUS_AWSCC_WASM` to a previous awscc WASM that
+the previous carina can load; it is used for the previous-carina steps and the
+candidate awscc for the rest. It is never chosen automatically, and an awscc
+fixture fails at init when it is not set.
+
 ## Persistent run registry and cleanup
 
 Stateful acceptance tests register each fixture under
