@@ -64,7 +64,7 @@ where
     // DescribeVpcAttribute: InvalidVpcID.NotFound;
     // DescribeVpcEndpoints: InvalidVpcEndpointId.NotFound;
     // DescribeTransitGateways: InvalidTransitGatewayID.NotFound;
-    // DescribeTransitGatewayAttachments: InvalidTransitGatewayAttachmentID.NotFound;
+    // DescribeTransitGatewayAttachments (related operation): InvalidTransitGatewayAttachmentID.NotFound;
     // DescribeVpcPeeringConnections: InvalidVpcPeeringConnectionID.NotFound;
     // DescribeSecurityGroupRules: InvalidSecurityGroupRuleId.NotFound;
     // DescribeRouteTables: InvalidRouteTableID.NotFound.
