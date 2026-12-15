@@ -192,7 +192,7 @@ async fn security_group_rules_are_absent_only_when_every_id_is_missing() {
 }
 
 #[tokio::test]
-async fn security_group_rule_probe_success_or_other_error_preserves_the_batch_error() {
+async fn security_group_rule_probes_preserve_the_relevant_error() {
     use carina_core::test_utils::provider_text::BindProviderText;
 
     for resource_type in ["ec2.SecurityGroupIngress", "ec2.SecurityGroupEgress"] {
@@ -224,14 +224,20 @@ async fn security_group_rule_probe_success_or_other_error_preserves_the_batch_er
                 .await;
             connector.assert_finished();
             let Err(AwsReadError::Provider(error)) = result else {
-                panic!("{resource_type}: must preserve the batch error: {result:?}");
+                panic!("{resource_type}: must preserve the batch or probe error: {result:?}");
             };
             let wire = error.into_host_for_test().to_wire();
             assert_eq!(wire.message, "Failed to describe security group rules");
             assert_eq!(wire.operation.as_deref(), Some("ec2.DescribeSecurityGroupRules"));
-            assert_eq!(wire.code.as_deref(), Some("InvalidSecurityGroupRuleId.NotFound"));
-            assert_eq!(wire.status, Some(400));
-            assert_eq!(wire.request_id.as_deref(), Some("batch-request"));
+            if status == 200 {
+                assert_eq!(wire.code.as_deref(), Some("InvalidSecurityGroupRuleId.NotFound"));
+                assert_eq!(wire.status, Some(400));
+                assert_eq!(wire.request_id.as_deref(), Some("batch-request"));
+            } else {
+                assert_eq!(wire.code.as_deref(), Some("AccessDenied"));
+                assert_eq!(wire.status, Some(403));
+                assert_eq!(wire.request_id.as_deref(), Some("test-request"));
+            }
         }
     }
 }
@@ -487,10 +493,11 @@ fn assert_absent_read_back(completion: crate::provider::CreateCompletion) {
     let crate::provider::CreateCompletion::ReadBackPending { reason, .. } = completion else {
         panic!("absent read-back must remain pending: {completion:?}");
     };
+    assert!(reason.detail().cause().is_some());
     let reason =
         carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(reason);
     assert_eq!(
-        reason.to_string(),
+        reason.to_wire().message,
         "post-apply read-back did not find the resource"
     );
 }

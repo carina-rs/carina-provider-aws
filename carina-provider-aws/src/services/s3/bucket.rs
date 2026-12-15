@@ -721,6 +721,10 @@ where
     // for a bucket HeadBucket still reported (carina-rs/carina-provider-aws#738).
     // Measured ap-northeast-1, 2026-12-15: GetBucketTagging, GetPublicAccessBlock,
     // and GetBucketPolicy return NoSuchBucket for missing buckets.
+    // The other Get* reads routed here (ACL, CORS, encryption, lifecycle, logging,
+    // notification, object lock, ownership controls, replication, versioning, and
+    // website) already mapped NoSuchBucket to not-found at each call site before
+    // #738; they were not re-measured on 2026-12-15.
     classify_own_read_error(id, context, err, |error| {
         aws_smithy_types::error::metadata::ProvideErrorMetadata::code(error) == Some("NoSuchBucket")
     })

@@ -290,9 +290,13 @@ impl AwsProvider {
             }
             other => {
                 let reason = match other {
-                    Ok(ReadOutcome::NotFound { .. }) | Err(AwsReadError::Absent(_)) => {
+                    Ok(ReadOutcome::NotFound { .. }) => {
                         ProviderError::api_error("post-apply read-back did not find the resource")
                     }
+                    Err(AwsReadError::Absent(absent)) => ProviderError::api_error_caused_by(
+                        "post-apply read-back did not find the resource",
+                        AwsReadError::Absent(absent).into_provider_error(),
+                    ),
                     Err(error @ (AwsReadError::Incomplete(_) | AwsReadError::Provider(_))) => {
                         ProviderError::api_error_caused_by(
                             "post-apply read-back failed",
@@ -414,10 +418,11 @@ mod tests {
         let CreateCompletion::ReadBackPending { reason, .. } = completion else {
             panic!("absent reads must remain pending: {completion:?}");
         };
+        assert!(reason.detail().cause().is_some());
         let reason =
             carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(reason);
         assert_eq!(
-            reason.to_string(),
+            reason.to_wire().message,
             "post-apply read-back did not find the resource"
         );
         connector.assert_finished();

@@ -115,8 +115,10 @@ impl AwsProvider {
                             .send()
                             .await
                             .map_err(|error| ec2_read_error(id, context, error));
-                        if !matches!(result, Err(AwsReadError::Absent(_))) {
-                            return Err(batch_error.into_provider_error().into());
+                        match result {
+                            Err(AwsReadError::Absent(_)) => {}
+                            Err(error) => return Err(error.into_provider_error().into()),
+                            Ok(_) => return Err(batch_error.into_provider_error().into()),
                         }
                     }
                 }

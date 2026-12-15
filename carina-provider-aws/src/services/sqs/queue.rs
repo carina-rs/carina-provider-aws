@@ -763,12 +763,9 @@ impl AwsProvider {
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                return Err(classify_own_read_error(
-                    id,
-                    "Failed to get queue attributes",
-                    err,
-                    |error| error.is_queue_does_not_exist(),
-                ));
+                return Err(api_error_with_meta("Failed to get queue attributes", err)
+                    .for_resource(id.clone())
+                    .into());
             }
         };
 
