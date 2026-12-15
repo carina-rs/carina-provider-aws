@@ -10,7 +10,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use carina_core::parser::{
-    ConfigurationAttributes, ExpandedInferredFile, LoadedProviderContext, ProviderConfig,
+    ConfigurationAttributes, ExpandedInferredFile, LoadedProviderContext, PreReadProviderSecrets,
+    ProviderConfig, ProviderConfigValue,
 };
 use carina_core::paths::ResolvedPath;
 use carina_core::provider::{
@@ -87,7 +88,7 @@ fn test_egress(
         .collect::<Vec<_>>()
         .join("\n");
     let lock = format!(
-        "version = 5\n\n[[provider]]\nname = \"aws\"\nsource = {source:?}\nmode = \"file\"\nsha256 = {:?}\n\n[provider.egress]\nconsent = \"explicit\"\nhosts = [\n{hosts}\n]\n",
+        "version = 6\n\n[[provider]]\nname = \"aws\"\nsource = {source:?}\nmode = \"file\"\nsha256 = {:?}\n\n[provider.egress]\nconsent = \"explicit\"\nhosts = [\n{hosts}\n]\n",
         declaration.sha256().as_str(),
     );
     std::fs::write(directory.join("carina-providers.lock"), lock).expect("write test consent");
@@ -138,8 +139,10 @@ async fn guest_normalizer() -> (
         name: "aws".into(),
         attributes: ConfigurationAttributes::from(IndexMap::from([(
             "region",
-            carina_core::resource::PublicValue::admit(string("us-east-1"))
-                .expect("public fixture value"),
+            ProviderConfigValue::public(
+                carina_core::resource::PublicValue::admit(string("us-east-1"))
+                    .expect("public fixture value"),
+            ),
         )])),
         default_tags: ConfigurationAttributes::new(),
         source: None,
@@ -155,6 +158,7 @@ async fn guest_normalizer() -> (
                 &parsed,
                 &BTreeMap::new(),
                 type_checks,
+                &PreReadProviderSecrets::new([]),
             )
             .expect("resolve local provider configuration")
         },

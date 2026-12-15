@@ -1,7 +1,5 @@
 //! AWS Provider factory implementation
 
-use std::collections::BTreeMap;
-
 use carina_core::provider::{
     BoxFuture, CanonicalProviderConfigAttributes, InitializeOutcome, InitializeOutcomeMint,
     ProviderError, ProviderFactory, ProviderInitialization, ProviderNormalizer, ProviderResult,
@@ -121,22 +119,24 @@ impl ProviderFactory for AwsProviderFactory {
 
 /// Configuration declaration owned by the aggregate provider schema witness.
 pub(crate) fn provider_config_schema() -> ValidatedConfigSchema {
-    let mut types = BTreeMap::new();
-    types.insert("region".to_string(), carina_aws_types::aws_region());
-    types.insert(
-        "allowed_account_ids".to_string(),
-        carina_core::schema::AttributeType::unordered_list(
-            carina_core::schema::AttributeType::string(),
-        ),
-    );
-    types.insert(
-        "forbidden_account_ids".to_string(),
-        carina_core::schema::AttributeType::unordered_list(
-            carina_core::schema::AttributeType::string(),
-        ),
-    );
-    types.insert("assume_role".to_string(), assume_role_attribute_type());
-    ValidatedConfigSchema::validate(types).expect("AWS provider config schema must be valid")
+    // Configuration is public; WASM credentials use the typed AWS host import.
+    ValidatedConfigSchema::builder()
+        .attribute("region", carina_aws_types::aws_region())
+        .attribute(
+            "allowed_account_ids",
+            carina_core::schema::AttributeType::unordered_list(
+                carina_core::schema::AttributeType::string(),
+            ),
+        )
+        .attribute(
+            "forbidden_account_ids",
+            carina_core::schema::AttributeType::unordered_list(
+                carina_core::schema::AttributeType::string(),
+            ),
+        )
+        .attribute("assume_role", assume_role_attribute_type())
+        .build()
+        .expect("AWS provider config schema must be valid")
 }
 
 /// Schema for the provider-level `assume_role` block. Mirrors the
@@ -167,8 +167,33 @@ fn assume_role_attribute_type() -> carina_core::schema::AttributeType {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use carina_core::resource::{ConcreteValue, Value};
+
+    #[test]
+    fn provider_config_attributes_are_public() {
+        let factory = AwsProviderFactory;
+        let witness = factory.schema_witness();
+        let attributes = witness.config().parts();
+        assert_eq!(
+            attributes.keys().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "allowed_account_ids",
+                "assume_role",
+                "forbidden_account_ids",
+                "region"
+            ]
+        );
+        for (name, attribute) in attributes {
+            assert_eq!(
+                attribute.secrecy(),
+                carina_core::schema::ConfigSecrecy::Public,
+                "AWS provider config attribute {name} must remain public"
+            );
+        }
+    }
 
     #[test]
     fn region_config_canonicalizes_api_spelling() {
