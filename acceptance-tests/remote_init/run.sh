@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks remote downloads, lock contents, --locked, local/global cache reuse,
 # network-denied cache reuse where supported, and checksum and signature pins.
-# Downloads carina-provider-aws v0.13.0 from GitHub releases
+# Downloads carina-provider-aws v0.14.0 from GitHub releases
 # (github.com/carina-rs/carina-provider-aws) and the public registry
 # (carina-rs/aws); no AWS profile, credentials, or AWS calls are used.
 #
@@ -17,7 +17,7 @@
 # shellcheck disable=SC2329
 set -u
 
-PIN_VERSION="0.13.0"
+PIN_VERSION="0.14.0"
 GITHUB_SOURCE="github.com/carina-rs/carina-provider-aws"
 REGISTRY_SOURCE="carina-rs/aws"
 CARINA_RS_OWNER_ID="260157389" # carina-rs GitHub org id, as pinned by carina's provider trust
