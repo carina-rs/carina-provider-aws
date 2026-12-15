@@ -7,6 +7,9 @@ harness expands its credentials with `aws configure export-credentials` and
 passes the keys in the environment. Carina does not receive `AWS_PROFILE`.
 AWS CLI calls in suites still use the selected profile. When the SSO session
 has expired, run `aws sso login --profile <profile>` before retrying.
+Each carina invocation uses the keys valid at its start without refreshing them,
+so a session about to expire can fail a long apply; re-run `aws sso login` before
+long runs.
 
 ## Remote provider initialization
 

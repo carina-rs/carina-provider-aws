@@ -23,6 +23,7 @@
 # AWS authentication:
 #   The runner expands each account profile with aws configure export-credentials
 #   into the environment of every carina invocation. Carina never receives AWS_PROFILE.
+#   Keys stay fixed during each invocation; expiring sessions can fail long applies. Re-run aws sso login before long runs.
 #
 #   Before the first run in a session, log in once:
 #     aws sso login --profile <profile>

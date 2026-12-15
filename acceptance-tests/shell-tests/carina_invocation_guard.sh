@@ -15,7 +15,8 @@ while IFS= read -r -d '' script; do
     if ! awk -v path="$relative_path" '
         BEGIN {
             test_script = path ~ /^(shell-tests|shared\/tests)\//
-            real_reference = "_CARINA_ACCEPTANCE_" "(PREVIOUS_)?REAL_BIN"
+            credential_script = path == "shared/_account_creds.sh" || path ~ /^shared\/bin\//
+            real_reference = "_CARINA_ACCEPTANCE_" "((PREVIOUS_)?REAL_BIN|CREDS_ACCOUNT)"
             real_allowed = path == "shared/_account_creds.sh" || path ~ /^shared\/bin\// ||
                 path == "shell-tests/account_creds.sh" || path == "shell-tests/previous_release.sh"
             # These existing tests assign fake binaries or resolve the CLI under test.
@@ -39,6 +40,22 @@ while IFS= read -r -d '' script; do
             return line ~ ("(^|[^[:alnum:]_])" name "[+]?=") ||
                 line ~ ("(^|[[:space:];|&()])printf[[:space:]]+-v[[:space:]]+[\"" quote "]?" name "([\"" quote "[:space:];]|$)") ||
                 line ~ ("(^|[[:space:];|&()])read[[:space:]]+([^;|&()]*[[:space:]])?[\"" quote "]?" name "([\"" quote "[:space:];]|$)")
+        }
+        function without_trailing_comment(line, quoting, i, char, unquoted_space) {
+            for (i = 1; i <= length(line); i++) {
+                char = substr(line, i, 1)
+                if (char == "\\" && quoting != quote) {
+                    i++
+                } else if (char == quote && quoting != "\"") {
+                    quoting = quoting == quote ? "" : quote
+                } else if (char == "\"" && quoting != quote) {
+                    quoting = quoting == "\"" ? "" : "\""
+                } else if (char == "#" && quoting == "" && unquoted_space) {
+                    return substr(line, 1, i - 1)
+                }
+                unquoted_space = quoting == "" && char ~ /[[:space:]]/
+            }
+            return line
         }
         # Hide quoted text while retaining command substitutions.
         function command_text(line, result, quoting, i, char, depth, outer) {
@@ -100,7 +117,7 @@ while IFS= read -r -d '' script; do
                 if (word == "carina") {
                     return 1
                 }
-                if (word ~ /^(then|do|else|if|elif|while|until|!|exec|env|command|time)$/) {
+                if (word ~ /^(then|do|else|if|elif|while|until|!|exec|env|command|time|timeout|nohup|nice|xargs|sudo)$/) {
                     wrapper = word
                     continue
                 }
@@ -108,7 +125,11 @@ while IFS= read -r -d '' script; do
                     continue
                 }
                 if (wrapper == "env" && word ~ /^(-u|--unset|-C|--chdir)$/ ||
-                    wrapper == "exec" && word == "-a") {
+                    wrapper == "exec" && word == "-a" ||
+                    wrapper == "timeout" && word ~ /^(-s|--signal|-k|--kill-after)$/ ||
+                    wrapper == "nice" && word ~ /^(-n|--adjustment)$/ ||
+                    wrapper == "xargs" && word ~ /^(-E|-I|-J|-L|-n|-P|-s)$/ ||
+                    wrapper == "sudo" && word ~ /^(-u|--user|-g|--group|-h|--host|-p|--prompt|-C|-T|-R|-D|-r|-t)$/) {
                     skip = 1
                     continue
                 }
@@ -116,14 +137,18 @@ while IFS= read -r -d '' script; do
                     start = 0
                     continue
                 }
-                if (wrapper ~ /^(exec|env|command|time)$/ && word ~ /^-/) {
+                if (wrapper ~ /^(exec|env|command|time|timeout|nohup|nice|xargs|sudo)$/ && word ~ /^-/) {
+                    continue
+                }
+                if (wrapper == "timeout") {
+                    wrapper = ""
                     continue
                 }
                 start = 0
             }
             return 0
         }
-        function check_line(line, number) {
+        function check_line(line, number, profile_line) {
             if (line ~ /^[[:space:]]*#/) {
                 return
             }
@@ -145,7 +170,7 @@ while IFS= read -r -d '' script; do
                 reject(number, "with_account_creds must be defined only in shared/_account_creds.sh")
             }
             if (!real_allowed && line ~ real_reference) {
-                reject(number, "real carina binary references must stay behind the credential shim")
+                reject(number, "real carina binary or credential marker references must stay behind the credential shim")
             }
             if (!test_script && path != "shared/_account_creds.sh" &&
                 line !~ /^[[:space:]]*(echo|printf)[[:space:]]+"[^"]*"[[:space:]]*(>&2)?[[:space:]]*$/ &&
@@ -169,7 +194,8 @@ while IFS= read -r -d '' script; do
             if (!literal_allowed && bare_carina(line)) {
                 reject(number, "bare carina commands bypass the credential shim")
             }
-            if (line ~ profile_helper && line ~ /CARINA/) {
+            profile_line = without_trailing_comment(line)
+            if (profile_line ~ profile_helper && profile_line ~ /CARINA/) {
                 reject(number, "with_account_" "profile must not invoke CARINA")
             }
 
@@ -184,6 +210,9 @@ while IFS= read -r -d '' script; do
             }
         }
         {
+            if (credential_script && index($0, "<<")) {
+                reject(FNR, "credential helpers must not contain <<")
+            }
             if (!continued) {
                 line_number = FNR
                 line = ""

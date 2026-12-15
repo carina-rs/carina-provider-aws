@@ -39,6 +39,11 @@ check_fixture 1 duplicate_shared_test shared/tests/run_registry_test.sh ':1: wit
 check_fixture 1 real_binary suite/run.sh ':1: real carina' '"$_CARINA_ACCEPTANCE_REAL_BIN" apply .'
 check_fixture 1 previous_binary suite/run.sh ':1: real carina' '"${_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN}" apply .'
 check_fixture 1 real_binary_unlisted_test shell-tests/other.sh ':1: real carina' 'echo "$_CARINA_ACCEPTANCE_REAL_BIN"'
+check_fixture 1 credential_marker suite/run.sh ':1: real carina' 'export _CARINA_ACCEPTANCE_CREDS_ACCOUNT=account'
+check_fixture 1 credential_marker_unlisted_test shell-tests/other.sh ':1: real carina' 'echo "$_CARINA_ACCEPTANCE_CREDS_ACCOUNT"'
+check_fixture 1 helper_here_string shared/_account_creds.sh ':1: credential helpers' 'read -r line <<< "$credentials"'
+check_fixture 1 shim_here_doc shared/bin/carina ':1: credential helpers' 'cat <<EOF' 'credentials' 'EOF'
+check_fixture 1 helper_here_comment shared/_account_creds.sh ':1: credential helpers' '# No << in credential helpers'
 check_fixture 1 bare_start suite/run.sh ':1: bare carina' 'carina apply .'
 check_fixture 1 bare_indented suite/run.sh ':1: bare carina' '    carina plan .'
 check_fixture 1 bare_semicolon suite/run.sh ':1: bare carina' 'true; carina apply .'
@@ -56,6 +61,12 @@ check_fixture 1 bare_env suite/run.sh ':1: bare carina' 'env FOO=bar carina appl
 check_fixture 1 bare_env_unset suite/run.sh ':1: bare carina' 'env -u FOO carina apply .'
 check_fixture 1 bare_command suite/run.sh ':1: bare carina' 'command carina apply .'
 check_fixture 1 bare_time suite/run.sh ':1: bare carina' 'time carina apply .'
+check_fixture 1 bare_timeout suite/run.sh ':1: bare carina' 'timeout 30 carina apply .'
+check_fixture 1 bare_timeout_signal suite/run.sh ':1: bare carina' 'timeout -s TERM 30 carina apply .'
+check_fixture 1 bare_nohup suite/run.sh ':1: bare carina' 'nohup carina apply .'
+check_fixture 1 bare_nice suite/run.sh ':1: bare carina' 'nice -n 5 carina apply .'
+check_fixture 1 bare_xargs suite/run.sh ':1: bare carina' 'xargs -n 1 carina apply .'
+check_fixture 1 bare_sudo suite/run.sh ':1: bare carina' 'sudo -u root carina apply .'
 check_fixture 1 bare_unlisted_test shell-tests/other.sh ':1: bare carina' 'carina apply .'
 check_fixture 1 path_literal suite/run.sh ':1: literal carina' '"../target/release/carina" apply .'
 check_fixture 1 path_variable suite/run.sh ':1: literal carina' '$SIBLING_BASE/carina/target/debug/carina plan .'
@@ -87,6 +98,13 @@ check_fixture 1 bare_after_hash suite/run.sh ':1: bare carina' 'echo "# binary";
 check_fixture 1 path_after_hash suite/run.sh ':1: literal carina' 'echo "# binary"; "/tmp/carina" apply .'
 check_fixture 1 profile_helper_carina suite/run.sh ':1: with_account_profile' 'with_account_profile "$account" "$CARINA_BIN" apply .'
 check_fixture 1 profile_helper_previous suite/run.sh ':1: with_account_profile' 'with_account_profile "$account" "$CARINA_PREVIOUS_BIN" plan .'
+check_fixture 1 profile_helper_quoted_hash suite/run.sh ':1: with_account_profile' 'with_account_profile "$account" aws sts get-caller-identity "# CARINA"'
+check_fixture 1 profile_helper_single_hash suite/run.sh ':1: with_account_profile' "with_account_profile \"\$account\" aws sts get-caller-identity '# CARINA'"
+check_fixture 1 profile_helper_escaped_hash suite/run.sh ':1: with_account_profile' 'with_account_profile "$account" aws sts get-caller-identity \# CARINA'
+check_fixture 1 profile_helper_escaped_space suite/run.sh ':1: with_account_profile' 'with_account_profile "$account" aws sts get-caller-identity \ #CARINA'
+check_fixture 1 profile_helper_after_hash suite/run.sh ':1: with_account_profile' 'echo "# comment"; with_account_profile "$account" "$CARINA_BIN" apply .'
+check_fixture 1 profile_helper_comment_assignment suite/run.sh ':1: AWS_PROFILE' 'with_account_profile "$account" aws sts get-caller-identity # AWS_PROFILE=account'
+check_fixture 0 profile_helper_trailing_comment suite/run.sh '' 'with_account_profile "$account" aws sts get-caller-identity # CARINA uses expanded keys'
 check_fixture 1 binary_assignment suite/run.sh ':1: CARINA_BIN' 'CARINA_BIN=/real/carina'
 check_fixture 1 binary_export suite/run.sh ':1: CARINA_BIN' 'export CARINA_BIN=/real/carina'
 check_fixture 1 binary_unlisted_test shell-tests/other.sh ':1: CARINA_BIN' 'CARINA_BIN=/real/carina'
@@ -117,12 +135,16 @@ check_fixture 0 clean suite/tests/basic.sh '' '"$CARINA_BIN" apply .' \
     'echo "then carina apply .; carina plan ."' 'echo "# comment"; "$CARINA_BIN" plan .' \
     'with_account_profile "$account" aws sts get-caller-identity'
 check_fixture 0 shared_helper shared/_account_creds.sh '' 'with_account_creds() (' '    set +x' ')' \
+    'export _CARINA_ACCEPTANCE_CREDS_ACCOUNT=account' \
     'carina_install_account_creds_shim() {' '    export _CARINA_ACCEPTANCE_REAL_BIN=/fake/carina' \
     '    export CARINA_BIN=/shim/carina' '}'
-check_fixture 0 shim shared/bin/carina '' 'carina_shim_exec "${_CARINA_ACCEPTANCE_REAL_BIN:-}" "$@"'
-check_fixture 0 previous_shim shared/bin/carina-previous '' 'carina_shim_exec "${_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN:-}" "$@"'
+check_fixture 0 shim shared/bin/carina '' 'carina_shim_exec "${_CARINA_ACCEPTANCE_REAL_BIN:-}" "$@"' \
+    'echo "${_CARINA_ACCEPTANCE_CREDS_ACCOUNT:-}"'
+check_fixture 0 previous_shim shared/bin/carina-previous '' 'carina_shim_exec "${_CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN:-}" "$@"' \
+    'echo "${_CARINA_ACCEPTANCE_CREDS_ACCOUNT:-}"'
 check_fixture 0 fake_binary_test shell-tests/account_creds.sh '' \
-    'CARINA_BIN=/fake/carina' 'export _CARINA_ACCEPTANCE_REAL_BIN=/fake/carina' 'AWS_PROFILE=account "$CARINA_BIN" plan .'
+    'CARINA_BIN=/fake/carina' 'export _CARINA_ACCEPTANCE_REAL_BIN=/fake/carina' \
+    'export _CARINA_ACCEPTANCE_CREDS_ACCOUNT=account' 'AWS_PROFILE=account "$CARINA_BIN" plan .'
 check_fixture 0 previous_helper shared/_previous_release.sh '' 'CARINA_PREVIOUS_BIN=/other/binary'
 check_fixture 0 profile_test shared/tests/other.sh '' 'export AWS_PROFILE=account AWS_DEFAULT_PROFILE=other'
 check_fixture 0 bare_fixture shell-tests/no_bare_plan_test.sh '' "check_fixture 1 bare '' 'carina plan .'"

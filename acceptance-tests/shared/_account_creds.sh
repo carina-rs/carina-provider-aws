@@ -13,37 +13,54 @@ with_account_profile() (
 
     unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
     unset AWS_CREDENTIAL_EXPIRATION AWS_DEFAULT_PROFILE
+    unset _CARINA_ACCEPTANCE_CREDS_ACCOUNT
     AWS_PROFILE="$account" "$@"
 )
 
-with_account_creds() (
-    set +x
+_account_creds_export() {
     local account="${1:-}"
     if [ -z "$account" ]; then
         echo "ERROR: account profile is empty; cannot export credentials" >&2
-        exit 1
+        return 1
     fi
-    shift
 
     unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
     unset AWS_SESSION_TOKEN AWS_SECURITY_TOKEN AWS_CREDENTIAL_EXPIRATION
-    local credentials line
+    unset _CARINA_ACCEPTANCE_CREDS_ACCOUNT
+    local credentials line rest
     if ! credentials=$(aws configure export-credentials --profile "$account" --format env); then
         echo "ERROR: cannot export credentials for profile $account; if the SSO session expired run: aws sso login --profile $account" >&2
-        exit 1
+        unset credentials line rest
+        return 1
     fi
 
     # Export only credential assignments, without interpreting shell syntax.
-    while IFS= read -r line || [ -n "$line" ]; do
+    rest=$credentials
+    while [ -n "$rest" ]; do
+        line=${rest%%$'\n'*}
+        if [ "$line" = "$rest" ]; then
+            rest=
+        else
+            rest=${rest#*$'\n'}
+        fi
         if [[ "$line" =~ ^export[[:space:]]+(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|AWS_CREDENTIAL_EXPIRATION)=(.*)$ ]]; then
             export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
         fi
-    done <<< "$credentials"
+    done
+    # Clear captures; Bash 3.2 makes BASH_REMATCH read-only.
+    [[ '' =~ ^$ ]]
+    unset credentials line rest
     if [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
         echo "ERROR: exported credentials for profile $account are missing AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY" >&2
-        exit 1
+        return 1
     fi
-    unset credentials line
+    export _CARINA_ACCEPTANCE_CREDS_ACCOUNT="$account"
+}
+
+with_account_creds() (
+    set +x
+    _account_creds_export "${1:-}" || exit 1
+    shift
     "$@"
 )
 
@@ -54,6 +71,7 @@ _carina_shim_exec_isolated() {
 }
 
 carina_shim_exec() {
+    set +x
     local real_bin="${1:-}"
     shift
     local shim_dir
@@ -64,9 +82,10 @@ carina_shim_exec() {
         exit 2
     fi
     if [ "${1:-}" != --version ] && [ -n "${AWS_PROFILE:-}" ]; then
-        local status=0
-        with_account_creds "$AWS_PROFILE" _carina_shim_exec_isolated "$real_bin" "$@" || status=$?
-        exit "$status"
+        _account_creds_export "$AWS_PROFILE" || exit 1
+    elif [ -z "${_CARINA_ACCEPTANCE_CREDS_ACCOUNT:-}" ]; then
+        unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+        unset AWS_CREDENTIAL_EXPIRATION
     fi
     _carina_shim_exec_isolated "$real_bin" "$@"
 }

@@ -1,19 +1,31 @@
 #!/bin/bash
 # Exercise credential expansion and both shims without AWS or a real carina.
 
+if [ -x /bin/bash ] && [ "$BASH" != /bin/bash ]; then
+    exec /bin/bash "$0" "$@"
+fi
+
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CREDS_HELPER="$SCRIPT_DIR/../shared/_account_creds.sh"
 TEST_TMP="$(mktemp -d)"
 TEST_TMP="$(cd "$TEST_TMP" && pwd -P)"
-trap 'rm -rf "$TEST_TMP"' EXIT
+pid=
+cleanup() {
+    if [ -n "$pid" ]; then
+        kill -KILL "$pid" 2>/dev/null || :
+        wait "$pid" 2>/dev/null || :
+    fi
+    rm -rf "$TEST_TMP"
+}
+trap cleanup EXIT
 mkdir -p "$TEST_TMP/bin" "$TEST_TMP/record"
 export AWS_CALL_LOG="$TEST_TMP/aws.log" CARINA_RECORD_DIR="$TEST_TMP/record"
 export ACCOUNT_TEST_MARKER="$TEST_TMP/executed"
 export AWS_CONFIG_FILE="$TEST_TMP/host-config" AWS_SHARED_CREDENTIALS_FILE="$TEST_TMP/host-credentials"
 export PATH="$TEST_TMP/bin:$PATH"
-unset AWS_PROFILE AWS_DEFAULT_PROFILE
+unset AWS_PROFILE AWS_DEFAULT_PROFILE _CARINA_ACCEPTANCE_CREDS_ACCOUNT
 
 cat > "$TEST_TMP/bin/aws" <<'STUB'
 #!/bin/bash
@@ -22,6 +34,7 @@ printf '%s\n' "$*" >> "$AWS_CALL_LOG"
 if [ "$*" = 'sts get-caller-identity' ]; then
     [ "${AWS_PROFILE:-}" = carina-test-cli ] || exit 64
     [ -z "${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 65
+    [ -z "${_CARINA_ACCEPTANCE_CREDS_ACCOUNT+x}" ] || exit 65
     [ "$AWS_CONFIG_FILE" = "${CARINA_RECORD_DIR%/record}/host-config" ] || exit 66
     [ "$AWS_SHARED_CREDENTIALS_FILE" = "${CARINA_RECORD_DIR%/record}/host-credentials" ] || exit 66
     printf '%s\n' "$AWS_PROFILE"
@@ -30,6 +43,7 @@ fi
 [ "$#" -eq 6 ] && [ "$1 $2 $3" = 'configure export-credentials --profile' ] &&
     [ "$5 $6" = '--format env' ] || exit 64
 [ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 65
+[ -z "${_CARINA_ACCEPTANCE_CREDS_ACCOUNT+x}" ] || exit 65
 case "${FAKE_AWS_MODE:-valid}" in
     fail) echo 'fake aws export failed' >&2; exit 17 ;;
     malformed|malformed_only)
@@ -65,7 +79,14 @@ printf '%s\n' "${AWS_ACCESS_KEY_ID:-}" > "$CARINA_RECORD_DIR/access"
 printf '%s\n' "${AWS_SECRET_ACCESS_KEY:-}" > "$CARINA_RECORD_DIR/secret"
 printf '%s\n' "${AWS_SESSION_TOKEN:-}" > "$CARINA_RECORD_DIR/token"
 printf '%s\n' "${AWS_CREDENTIAL_EXPIRATION:-}" > "$CARINA_RECORD_DIR/expiration"
+printf '%s\n' "${_CARINA_ACCEPTANCE_CREDS_ACCOUNT:-}" > "$CARINA_RECORD_DIR/account"
 printf '%s\n' "$PATH" > "$CARINA_RECORD_DIR/path"
+printf '%s\n' "$$" > "$CARINA_RECORD_DIR/pid"
+if [ "${FAKE_CARINA_TRAP_TERM:-0}" = 1 ]; then
+    trap ': > "$CARINA_RECORD_DIR/term"; exit 0' TERM
+    : > "$CARINA_RECORD_DIR/ready"
+    while :; do sleep 0.1; done
+fi
 exit "${FAKE_CARINA_STATUS:-0}"
 STUB
 cp "$TEST_TMP/candidate carina" "$TEST_TMP/previous carina"
@@ -85,7 +106,7 @@ reset_case() {
     rm -f "$CARINA_RECORD_DIR/"* "$ACCOUNT_TEST_MARKER"
     : > "$AWS_CALL_LOG"
     export FAKE_AWS_MODE=valid
-    unset FAKE_CARINA_STATUS
+    unset FAKE_CARINA_STATUS FAKE_CARINA_TRAP_TERM
 }
 assert_isolated() {
     local name
@@ -107,6 +128,16 @@ assert_expanded() {
     assert_equal 'session token was not expanded' FAKESESSIONTOKEN "$(<"$CARINA_RECORD_DIR/token")"
     assert_equal 'expiration was not expanded' 2099-01-01T00:00:00Z "$(<"$CARINA_RECORD_DIR/expiration")"
     assert_no_fake_values 'carina argv' "$(<"$CARINA_RECORD_DIR/argv")"
+}
+assert_no_credentials() {
+    assert_isolated
+    local name
+    while IFS= read -r name; do
+        case "$name" in
+            AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|AWS_SECURITY_TOKEN|AWS_CREDENTIAL_EXPIRATION)
+                fail "no-profile invocation received $name" ;;
+        esac
+    done < "$CARINA_RECORD_DIR/names"
 }
 assert_export_call() {
     assert_equal 'wrong export command or number of calls' \
@@ -172,7 +203,10 @@ export AWS_DEFAULT_PROFILE=stale-default AWS_ACCESS_KEY_ID=STALEACCESS
 export AWS_SECRET_ACCESS_KEY=STALESECRET AWS_SESSION_TOKEN=STALETOKEN
 export AWS_SECURITY_TOKEN=STALESECURITY AWS_CREDENTIAL_EXPIRATION=STALEEXPIRATION
 reset_case
-profile_output=$(AWS_PROFILE=stale-profile with_account_profile carina-test-cli aws sts get-caller-identity)
+profile_output=$(
+    export AWS_PROFILE=stale-profile _CARINA_ACCEPTANCE_CREDS_ACCOUNT=stale-account
+    with_account_profile carina-test-cli aws sts get-caller-identity
+)
 assert_equal 'AWS CLI did not receive the selected profile' carina-test-cli "$profile_output"
 assert_equal 'AWS CLI exported credentials' 'sts get-caller-identity' "$(<"$AWS_CALL_LOG")"
 assert_equal 'AWS CLI wrapper changed caller keys' STALEACCESS "$AWS_ACCESS_KEY_ID"
@@ -183,6 +217,7 @@ reset_case
 AWS_PROFILE=carina-test-000 "$CARINA_BIN" plan .
 assert_expanded
 assert_export_call carina-test-000
+assert_equal 'shim did not mark the selected account' carina-test-000 "$(<"$CARINA_RECORD_DIR/account")"
 assert_equal 'wrong candidate binary' 'candidate carina' "$(<"$CARINA_RECORD_DIR/binary")"
 assert_equal 'caller access key changed' STALEACCESS "$AWS_ACCESS_KEY_ID"
 assert_equal 'caller default profile changed' stale-default "$AWS_DEFAULT_PROFILE"
@@ -192,7 +227,41 @@ reset_case
 with_account_creds carina-test-001 "$CARINA_BIN" apply .
 assert_expanded
 assert_export_call carina-test-001
+assert_equal 'helper did not mark the selected account' carina-test-001 "$(<"$CARINA_RECORD_DIR/account")"
+assert_equal 'helper changed the caller marker' '' "${_CARINA_ACCEPTANCE_CREDS_ACCOUNT+x}"
 echo 'PASS: enclosing with_account_creds expands exactly once'
+
+reset_case
+export AWS_PROFILE=carina-test-pid
+( exec "$CARINA_BIN" run ) &
+pid=$!
+launched_pid=$pid
+wait "$pid"
+pid=
+unset AWS_PROFILE
+assert_equal 'background PID is not carina' "$launched_pid" "$(<"$CARINA_RECORD_DIR/pid")"
+assert_expanded
+assert_export_call carina-test-pid
+echo 'PASS: shim exec preserves the background carina PID'
+
+reset_case
+export AWS_PROFILE=carina-test-term FAKE_CARINA_TRAP_TERM=1
+( exec "$CARINA_BIN" run ) &
+pid=$!
+for ((attempt = 0; attempt < 100; attempt++)); do
+    [ ! -f "$CARINA_RECORD_DIR/ready" ] || break
+    kill -0 "$pid" 2>/dev/null || fail 'carina exited before installing its TERM trap'
+    sleep 0.05
+done
+[ -f "$CARINA_RECORD_DIR/ready" ] || fail 'carina did not install its TERM trap'
+kill -TERM "$pid"
+wait "$pid"
+pid=
+unset AWS_PROFILE
+[ -f "$CARINA_RECORD_DIR/term" ] || fail 'SIGTERM did not reach carina'
+assert_expanded
+assert_export_call carina-test-term
+echo 'PASS: SIGTERM to the background PID reaches carina'
 
 reset_case
 AWS_PROFILE=carina-test-002 "$CARINA_PREVIOUS_BIN" apply .
@@ -208,20 +277,23 @@ reset_case
 )
 [ ! -s "$AWS_CALL_LOG" ] || fail 'no-profile invocation exported credentials'
 assert_equal 'no-profile invocation did not run' 'candidate carina' "$(<"$CARINA_RECORD_DIR/binary")"
-assert_isolated
-while IFS= read -r name; do
-    case "$name" in
-        AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|AWS_SECURITY_TOKEN|AWS_CREDENTIAL_EXPIRATION)
-            fail "no-profile invocation received $name" ;;
-    esac
-done < "$CARINA_RECORD_DIR/names"
+assert_no_credentials
 echo 'PASS: no-profile invocation needs no AWS export'
+
+for shim in "$CARINA_BIN" "$CARINA_PREVIOUS_BIN"; do
+    reset_case
+    "$shim" validate .
+    [ ! -s "$AWS_CALL_LOG" ] || fail 'inherited keys triggered an AWS export'
+    assert_no_credentials
+    assert_equal 'no-profile invocation gained a marker' '' "$(<"$CARINA_RECORD_DIR/account")"
+done
+echo 'PASS: both shims discard unmarked inherited AWS keys'
 
 for shim in "$CARINA_BIN" "$CARINA_PREVIOUS_BIN"; do
     reset_case
     export FAKE_AWS_MODE=fail
     AWS_PROFILE=carina-test-version "$shim" --version
-    assert_isolated
+    assert_no_credentials
     [ ! -s "$AWS_CALL_LOG" ] || fail '--version exported credentials'
 done
 echo 'PASS: --version stays isolated and skips credential expansion for both shims'
@@ -286,26 +358,26 @@ status=0
 AWS_PROFILE=carina-test-status "$CARINA_BIN" plan . || status=$?
 assert_equal 'shim did not preserve carina status' 23 "$status"
 reset_case
-AWS_PROFILE=carina-test-trace bash -x "$CARINA_BIN" plan . > "$TEST_TMP/trace" 2>&1
+AWS_PROFILE=carina-test-trace "$BASH" -x "$CARINA_BIN" plan . > "$TEST_TMP/trace" 2>&1
 assert_expanded
 assert_no_fake_values 'bash -x shim output' "$(<"$TEST_TMP/trace")"
 reset_case
-AWS_PROFILE=carina-test-trace bash -x "$CARINA_PREVIOUS_BIN" plan . > "$TEST_TMP/trace" 2>&1
+AWS_PROFILE=carina-test-trace "$BASH" -x "$CARINA_PREVIOUS_BIN" plan . > "$TEST_TMP/trace" 2>&1
 assert_expanded
 assert_no_fake_values 'bash -x previous shim output' "$(<"$TEST_TMP/trace")"
 reset_case
-bash -x -c 'source "$1"; with_account_creds carina-test-trace "$CARINA_BIN" apply .' \
-    bash "$CREDS_HELPER" > "$TEST_TMP/trace" 2>&1
+"$BASH" -x -c 'source "$1"; with_account_creds carina-test-trace "$CARINA_BIN" apply .' \
+    "$BASH" "$CREDS_HELPER" > "$TEST_TMP/trace" 2>&1
 assert_expanded
 assert_no_fake_values 'bash -x helper output' "$(<"$TEST_TMP/trace")"
 reset_case
-bash -c '
+"$BASH" -c '
     source "$1"
     set -x
     export SHELLOPTS
     AWS_PROFILE=carina-test-inherited "$CARINA_BIN" plan .
     with_account_creds carina-test-inherited "$CARINA_BIN" apply .
-' bash "$CREDS_HELPER" > "$TEST_TMP/trace" 2>&1
+' "$BASH" "$CREDS_HELPER" > "$TEST_TMP/trace" 2>&1
 assert_expanded
 assert_no_fake_values 'inherited xtrace output' "$(<"$TEST_TMP/trace")"
 assert_equal 'inherited xtrace export count' 2 "$(wc -l < "$AWS_CALL_LOG" | tr -d ' ')"
