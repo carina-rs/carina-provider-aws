@@ -269,6 +269,50 @@ with_account_creds() {
     )
 }
 
+# Each entry is the exact hosted zone name of an acceptance fixture.
+ROUTE53_TEST_ZONE_NAMES=(
+    # acceptance-tests/route53_record_set/basic.crn
+    "carina-acc-test-record-set.carina-rs-test.com."
+    # acceptance-tests/create_before_destroy/acm_certificate_step*.crn
+    "carina-acc-test-cbd-acm.carina-rs-test.com."
+)
+
+# Sets ROUTE53_TEST_ZONES_FOUND to the number of matched zones for the caller.
+delete_route53_test_zones() {
+    local account="$1"
+    local name hosted_zones zone_id change_batch
+    ROUTE53_TEST_ZONES_FOUND=0
+
+    for name in "${ROUTE53_TEST_ZONE_NAMES[@]}"; do
+        hosted_zones=$(with_account_creds "$account" aws route53 list-hosted-zones-by-name \
+            --dns-name "$name" \
+            --query "HostedZones[?Name=='$name'].Id" --output text 2>/dev/null)
+        for zone_id in $hosted_zones; do
+            if [ -z "$zone_id" ] || [ "$zone_id" = "None" ]; then
+                continue
+            fi
+            ROUTE53_TEST_ZONES_FOUND=$((ROUTE53_TEST_ZONES_FOUND + 1))
+            echo "  Matched Route53 hosted zone $zone_id ($name)"
+
+            change_batch=$(with_account_creds "$account" aws route53 list-resource-record-sets \
+                --hosted-zone-id "$zone_id" \
+                --query "{Changes: ResourceRecordSets[?Type!='SOA' && Type!='NS'].{Action: 'DELETE', ResourceRecordSet: @}}" \
+                --output json 2>/dev/null) || true
+            if grep -q '"Action"' <<< "$change_batch"; then
+                with_account_creds "$account" aws route53 change-resource-record-sets \
+                    --hosted-zone-id "$zone_id" --change-batch "$change_batch" >/dev/null 2>&1 || true
+            fi
+
+            if with_account_creds "$account" aws route53 delete-hosted-zone --id "$zone_id" \
+                >/dev/null 2>&1; then
+                echo "  Deleted Route53 hosted zone $zone_id ($name)"
+            else
+                echo "  FAILED to delete Route53 hosted zone $zone_id ($name)"
+            fi
+        done
+    done
+}
+
 # release_registered_entry: state-check and release an entry, or emit a stable
 # RETAINED line that the top-level summary can collect.
 release_registered_entry() {
@@ -494,25 +538,9 @@ deep_cleanup_account() {
         with_account_creds "$account" aws logs delete-log-group --log-group-name "$lg" 2>/dev/null || true
     done
 
-    # 5. Delete orphaned Route53 hosted zones from record set tests
-    local route53_zone_name="carina-acc-test-record-set.carina-rs-test.com."
-    local route53_record_name="www.carina-acc-test-record-set.carina-rs-test.com."
-    local hosted_zones
-    hosted_zones=$(with_account_creds "$account" aws route53 list-hosted-zones-by-name \
-        --dns-name "$route53_zone_name" \
-        --query "HostedZones[?Name=='$route53_zone_name'].Id" --output text 2>/dev/null)
-    for zone_id in $hosted_zones; do
-        if [ -z "$zone_id" ] || [ "$zone_id" = "None" ]; then
-            continue
-        fi
-        found=$((found + 1))
-        echo "  Cleaning Route53 hosted zone $zone_id..."
-        with_account_creds "$account" aws route53 change-resource-record-sets \
-            --hosted-zone-id "$zone_id" \
-            --change-batch '{"Changes":[{"Action":"DELETE","ResourceRecordSet":{"Name":"'"$route53_record_name"'","Type":"A","TTL":60,"ResourceRecords":[{"Value":"192.0.2.10"}]}}]}' \
-            2>/dev/null || true
-        with_account_creds "$account" aws route53 delete-hosted-zone --id "$zone_id" 2>/dev/null || true
-    done
+    # 5. Delete orphaned Route53 hosted zones from acceptance fixtures
+    delete_route53_test_zones "$account"
+    found=$((found + ROUTE53_TEST_ZONES_FOUND))
 
     # 6. Delete orphaned ACM certificates from certificate tests
     local acm_cert_domain="acceptance-test.carina-rs-test.com"
