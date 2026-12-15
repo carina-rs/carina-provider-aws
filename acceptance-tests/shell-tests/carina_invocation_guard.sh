@@ -24,16 +24,109 @@ while IFS= read -r -d '' script; do
                 path == "shell-tests/plan_verify_helpers.sh" || path == "shell-tests/state_helpers.sh" ||
                 path == "shell-tests/trusted_local_provider.sh" ||
                 path == "shell-tests/no_credentials_fails_fast.sh" || path == "shared/tests/run_registry_test.sh"
+            literal_allowed = real_allowed || fake_assignment || path == "shell-tests/no_bare_plan_test.sh"
+            previous_assignment = fake_assignment || path == "shared/_account_creds.sh" ||
+                path == "shared/_previous_release.sh"
+            profile_helper = "with_account_" "profile"
+            quote = sprintf("%c", 39)
+            binary_literal = "/" "carina" "([[:space:]\"`" quote ";|&)<>}]|$)"
         }
         function reject(number, reason) {
             printf "%s:%d: %s\n", FILENAME, number, reason
             failed = 1
         }
+        function assigns(line, name) {
+            return line ~ ("(^|[^[:alnum:]_])" name "[+]?=") ||
+                line ~ ("(^|[[:space:];|&()])printf[[:space:]]+-v[[:space:]]+[\"" quote "]?" name "([\"" quote "[:space:];]|$)") ||
+                line ~ ("(^|[[:space:];|&()])read[[:space:]]+([^;|&()]*[[:space:]])?[\"" quote "]?" name "([\"" quote "[:space:];]|$)")
+        }
+        # Hide quoted text while retaining command substitutions.
+        function command_text(line, result, quoting, i, char, depth, outer) {
+            for (i = 1; i <= length(line); i++) {
+                char = substr(line, i, 1)
+                if (char == "\\" && quoting != quote) {
+                    result = result "x"
+                    i++
+                } else if (char == quote && quoting != "\"") {
+                    quoting = quoting == quote ? "" : quote
+                    result = result "x"
+                } else if (char == "\"" && quoting != quote) {
+                    quoting = quoting == "\"" ? "" : "\""
+                    result = result "x"
+                } else if (quoting == quote) {
+                    result = result "x"
+                } else if (char == "$" && substr(line, i + 1, 1) == "(") {
+                    outer[++depth] = quoting
+                    quoting = ""
+                    result = result " ( "
+                    i++
+                } else if (quoting == "\"") {
+                    result = result "x"
+                } else {
+                    if (char == "(" && depth) {
+                        outer[++depth] = ""
+                    } else if (char == ")" && depth) {
+                        quoting = outer[depth]
+                        delete outer[depth--]
+                    }
+                    result = result char
+                }
+            }
+            return result
+        }
+        function bare_carina(line, text, words, count, i, word, start, wrapper, skip) {
+            text = command_text(line)
+            gsub(/[;|&(){}]/, " & ", text)
+            count = split(text, words, /[[:space:]]+/)
+            start = 1
+            for (i = 1; i <= count; i++) {
+                word = words[i]
+                if (word == "") {
+                    continue
+                }
+                if (word ~ /^[;|&(){}]$/) {
+                    start = 1
+                    wrapper = ""
+                    skip = 0
+                    continue
+                }
+                if (!start) {
+                    continue
+                }
+                if (skip) {
+                    skip = 0
+                    continue
+                }
+                if (word == "carina") {
+                    return 1
+                }
+                if (word ~ /^(then|do|else|if|elif|while|until|!|exec|env|command|time)$/) {
+                    wrapper = word
+                    continue
+                }
+                if (word ~ /^[[:alpha:]_][[:alnum:]_]*[+]?=/) {
+                    continue
+                }
+                if (wrapper == "env" && word ~ /^(-u|--unset|-C|--chdir)$/ ||
+                    wrapper == "exec" && word == "-a") {
+                    skip = 1
+                    continue
+                }
+                if (wrapper == "command" && word ~ /^-[vV]$/) {
+                    start = 0
+                    continue
+                }
+                if (wrapper ~ /^(exec|env|command|time)$/ && word ~ /^-/) {
+                    continue
+                }
+                start = 0
+            }
+            return 0
+        }
         function check_line(line, number) {
             if (line ~ /^[[:space:]]*#/) {
                 return
             }
-            sub(/[[:space:]]+#.*$/, "", line)
             if ((path == "run-tests.sh" || path == "shared/_helpers.sh" || path == "remote_init/run.sh") &&
                 line ~ /^if \[ -z "\$\{CARINA_BIN:-\}" \]; then$/) {
                 resolution = 1
@@ -54,16 +147,30 @@ while IFS= read -r -d '' script; do
             if (!real_allowed && line ~ real_reference) {
                 reject(number, "real carina binary references must stay behind the credential shim")
             }
-            if (!test_script && line !~ /^[[:space:]]*(echo|printf)[[:space:]].*ERROR:/ &&
-                line ~ /(^|[[:space:];|&()])AWS_PROFILE[+]?=/) {
+            if (!test_script && path != "shared/_account_creds.sh" &&
+                line !~ /^[[:space:]]*(echo|printf)[[:space:]]+"[^"]*"[[:space:]]*(>&2)?[[:space:]]*$/ &&
+                (assigns(line, "AWS_PROFILE") || assigns(line, "AWS_DEFAULT_PROFILE") ||
+                 line ~ /(^|[[:space:];|&()])export[[:space:]]+([^;|&()]*[[:space:]])?["\047]?AWS_(DEFAULT_)?PROFILE(["\047[:space:];|&()]|$)/)) {
                 reject(number, "AWS_PROFILE command assignments bypass credential expansion")
             }
-            if (line ~ /(^|[[:space:];|&()])CARINA_BIN[+]?=/ && !fake_assignment && !resolution && !installer &&
+            if (assigns(line, "CARINA_BIN") && !fake_assignment && !resolution && !installer &&
                 line !~ /^[[:space:]]*local CARINA[_]BIN="\$CARINA_PREVIOUS_BIN"[[:space:]]*$/ &&
                 !(path == "remote_init/run.sh" &&
-                  (line ~ /^CARINA_BIN="\$\(command -v "\$CARINA_BIN"\)"([[:space:]]*\|\|[[:space:]]*fatal "[^"]*")?[[:space:]]*$/ ||
-                   line ~ /^[[:space:]]*CARINA_BIN="\$\(pwd\)\/\$CARINA_BIN"$/))) {
+                  (line ~ /^CARINA[_]BIN="\$\(command -v "\$CARINA_BIN"\)"([[:space:]]*\|\|[[:space:]]*fatal "[^"]*")?[[:space:]]*$/ ||
+                   line ~ /^[[:space:]]*CARINA[_]BIN="\$\(pwd\)\/\$CARINA_BIN"$/))) {
                 reject(number, "CARINA_BIN assignment outside resolution or shim installation")
+            }
+            if (assigns(line, "CARINA_PREVIOUS_BIN") && !previous_assignment) {
+                reject(number, "CARINA_PREVIOUS_BIN assignment outside previous release or shim installation")
+            }
+            if (!literal_allowed && !resolution && line ~ binary_literal) {
+                reject(number, "literal carina paths must stay inside binary resolution")
+            }
+            if (!literal_allowed && bare_carina(line)) {
+                reject(number, "bare carina commands bypass the credential shim")
+            }
+            if (line ~ profile_helper && line ~ /CARINA/) {
+                reject(number, "with_account_" "profile must not invoke CARINA")
             }
 
             if (resolution && line ~ /^[[:space:]]*fi([[:space:];]|$)/) {

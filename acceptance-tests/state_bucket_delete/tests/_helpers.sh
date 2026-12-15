@@ -92,13 +92,13 @@ upload_objects() {
         printf -v key 'key-%04d.txt' "$index"
         printf '%s: %s\n' "$contents" "$key" > "$TEMP_DIR/objects/$prefix/$key"
     done
-    with_account_creds "$AWS_PROFILE" aws s3 sync "$TEMP_DIR/objects/" "s3://$BUCKET/" \
+    with_account_profile "$AWS_PROFILE" aws s3 sync "$TEMP_DIR/objects/" "s3://$BUCKET/" \
         --region "$REGION" --only-show-errors
 }
 
 read_version_counts() {
     # JSON output aggregates every CLI page; no --max-items/--no-paginate limit.
-    with_account_creds "$AWS_PROFILE" aws s3api list-object-versions --bucket "$BUCKET" \
+    with_account_profile "$AWS_PROFILE" aws s3api list-object-versions --bucket "$BUCKET" \
         --region "$REGION" --page-size 1000 --output json > "$TEMP_DIR/versions.json" || return $?
     VERSION_COUNT=$(jq '(.Versions // []) | length' "$TEMP_DIR/versions.json") || return $?
     MARKER_COUNT=$(jq '(.DeleteMarkers // []) | length' "$TEMP_DIR/versions.json") || return $?
@@ -120,7 +120,7 @@ prepare_probe() {
 
 read_bucket_status() {
     local output
-    if output=$(with_account_creds "$AWS_PROFILE" aws s3api head-bucket --bucket "$BUCKET" \
+    if output=$(with_account_profile "$AWS_PROFILE" aws s3api head-bucket --bucket "$BUCKET" \
         --region "$REGION" 2>&1); then
         BUCKET_EXISTS=true
     elif grep -Eq 'An error occurred \((404|NotFound|NoSuchBucket)\) when calling the HeadBucket operation:' <<< "$output"; then

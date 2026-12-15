@@ -12,7 +12,7 @@ create_fixture unversioned unversioned.crn
 
 echo "  step2: upload 1,100 objects"
 upload_objects 1100 'first upload'
-with_account_creds "$AWS_PROFILE" aws s3api list-objects-v2 --bucket "$BUCKET" \
+with_account_profile "$AWS_PROFILE" aws s3api list-objects-v2 --bucket "$BUCKET" \
     --region "$REGION" --page-size 1000 --output json > "$TEMP_DIR/objects.json"
 OBJECT_COUNT=$(jq '(.Contents // []) | length' "$TEMP_DIR/objects.json")
 echo "  Objects: $OBJECT_COUNT"

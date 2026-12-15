@@ -113,13 +113,13 @@ carina_previous_release_prepare() {
     fi
     local provider_repository carina_repository repository provider_crate="$2"
     local candidate_version="" metadata carina_tag provider_tag provider_version provider_details
-    local carina_worktree provider_worktree
+    local carina_worktree provider_worktree carina_name=carina
     local previous_bin="${CARINA_PREVIOUS_BIN:-}" previous_wasm="${CARINA_PREVIOUS_PROVIDER_WASM:-}"
     local previous_awscc_wasm="${CARINA_PREVIOUS_AWSCC_WASM:-}"
     local bin_origin="local build" wasm_origin="local build"
 
     provider_repository=$(_carina_previous_release_repository_root "$1") || return 1
-    carina_repository=$(_carina_previous_release_repository_root "${CARINA_REPO:-$(resolve_sibling_base)/carina}") || return 1
+    carina_repository=$(_carina_previous_release_repository_root "${CARINA_REPO:-$(resolve_sibling_base)/$carina_name}") || return 1
     # Validate overrides before doing any worktree or build work.
     if [ -n "$previous_bin" ]; then
         _carina_previous_release_file "$previous_bin" executable previous_bin CARINA_PREVIOUS_BIN || return 1
@@ -244,6 +244,8 @@ try:
         version_env = os.environ.copy()
         version_env.pop("AWS_PROFILE", None)
         version_env.pop("AWS_DEFAULT_PROFILE", None)
+        version_env["AWS_CONFIG_FILE"] = "/dev/null"
+        version_env["AWS_SHARED_CREDENTIALS_FILE"] = "/dev/null"
         reported = subprocess.check_output([previous_bin, "--version"], text=True,
                                            stderr=subprocess.PIPE, env=version_env).strip()
         match = re.match(r"^carina\s+(\S+)(?:\s|$)", reported)
@@ -319,7 +321,7 @@ PY
             return 1
         }
         _carina_previous_release_build "$carina_repository" "$carina_tag" "$carina_worktree" \
-            release/carina previous_bin build --release -p carina-cli || return 1
+            "release/$carina_name" previous_bin build --release -p carina-cli || return 1
     fi
     if [ -z "$previous_wasm" ]; then
         _carina_previous_release_worktree "$provider_repository" "$provider_tag" provider_worktree || return 1

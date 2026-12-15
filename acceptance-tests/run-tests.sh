@@ -134,6 +134,8 @@ COMMAND="${1:-validate}"
 shift || true
 FILTERS=("$@")
 
+unset AWS_PROFILE AWS_DEFAULT_PROFILE
+
 # ── Build account list ────────────────────────────────────────────────
 ALL_ACCOUNTS=(
     carina-test-000
@@ -270,7 +272,7 @@ delete_route53_test_zones() {
     ROUTE53_TEST_ZONES_FOUND=0
 
     for name in "${ROUTE53_TEST_ZONE_NAMES[@]}"; do
-        hosted_zones=$(with_account_creds "$account" aws route53 list-hosted-zones-by-name \
+        hosted_zones=$(with_account_profile "$account" aws route53 list-hosted-zones-by-name \
             --dns-name "$name" \
             --query "HostedZones[?Name=='$name'].Id" --output text 2>/dev/null)
         for zone_id in $hosted_zones; do
@@ -280,16 +282,16 @@ delete_route53_test_zones() {
             ROUTE53_TEST_ZONES_FOUND=$((ROUTE53_TEST_ZONES_FOUND + 1))
             echo "  Matched Route53 hosted zone $zone_id ($name)"
 
-            change_batch=$(with_account_creds "$account" aws route53 list-resource-record-sets \
+            change_batch=$(with_account_profile "$account" aws route53 list-resource-record-sets \
                 --hosted-zone-id "$zone_id" \
                 --query "{Changes: ResourceRecordSets[?Type!='SOA' && Type!='NS'].{Action: 'DELETE', ResourceRecordSet: @}}" \
                 --output json 2>/dev/null) || true
             if grep -q '"Action"' <<< "$change_batch"; then
-                with_account_creds "$account" aws route53 change-resource-record-sets \
+                with_account_profile "$account" aws route53 change-resource-record-sets \
                     --hosted-zone-id "$zone_id" --change-batch "$change_batch" >/dev/null 2>&1 || true
             fi
 
-            if with_account_creds "$account" aws route53 delete-hosted-zone --id "$zone_id" \
+            if with_account_profile "$account" aws route53 delete-hosted-zone --id "$zone_id" \
                 >/dev/null 2>&1; then
                 echo "  Deleted Route53 hosted zone $zone_id ($name)"
             else
@@ -383,7 +385,7 @@ deep_cleanup_account() {
 
     # 1. Delete non-default VPCs and all dependencies
     local vpcs
-    vpcs=$(with_account_creds "$account" aws ec2 describe-vpcs \
+    vpcs=$(with_account_profile "$account" aws ec2 describe-vpcs \
         --filters "Name=isDefault,Values=false" \
         --query 'Vpcs[*].VpcId' --output text 2>/dev/null)
 
@@ -394,12 +396,12 @@ deep_cleanup_account() {
 
         # Delete NAT Gateways (must be first, takes time)
         local nat_gws
-        nat_gws=$(with_account_creds "$account" aws ec2 describe-nat-gateways \
+        nat_gws=$(with_account_profile "$account" aws ec2 describe-nat-gateways \
             --filter "Name=vpc-id,Values=$vpc_id" "Name=state,Values=available,pending" \
             --query 'NatGateways[*].NatGatewayId' --output text 2>/dev/null)
         for nat_id in $nat_gws; do
             [ -z "$nat_id" ] && continue
-            with_account_creds "$account" aws ec2 delete-nat-gateway --nat-gateway-id "$nat_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-nat-gateway --nat-gateway-id "$nat_id" 2>/dev/null || true
         done
         # Wait for NAT GWs to delete if any were found
         if [ -n "$nat_gws" ] && [ "$nat_gws" != "None" ]; then
@@ -408,94 +410,94 @@ deep_cleanup_account() {
 
         # Delete VPC endpoints
         local endpoints
-        endpoints=$(with_account_creds "$account" aws ec2 describe-vpc-endpoints \
+        endpoints=$(with_account_profile "$account" aws ec2 describe-vpc-endpoints \
             --filters "Name=vpc-id,Values=$vpc_id" \
             --query 'VpcEndpoints[*].VpcEndpointId' --output text 2>/dev/null)
         for ep_id in $endpoints; do
             [ -z "$ep_id" ] && continue
-            with_account_creds "$account" aws ec2 delete-vpc-endpoints --vpc-endpoint-ids "$ep_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-vpc-endpoints --vpc-endpoint-ids "$ep_id" 2>/dev/null || true
         done
 
         # Detach and delete internet gateways
         local igws
-        igws=$(with_account_creds "$account" aws ec2 describe-internet-gateways \
+        igws=$(with_account_profile "$account" aws ec2 describe-internet-gateways \
             --filters "Name=attachment.vpc-id,Values=$vpc_id" \
             --query 'InternetGateways[*].InternetGatewayId' --output text 2>/dev/null)
         for igw_id in $igws; do
             [ -z "$igw_id" ] && continue
-            with_account_creds "$account" aws ec2 detach-internet-gateway --internet-gateway-id "$igw_id" --vpc-id "$vpc_id" 2>/dev/null || true
-            with_account_creds "$account" aws ec2 delete-internet-gateway --internet-gateway-id "$igw_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 detach-internet-gateway --internet-gateway-id "$igw_id" --vpc-id "$vpc_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-internet-gateway --internet-gateway-id "$igw_id" 2>/dev/null || true
         done
 
         # Detach and delete VPN gateways
         local vpn_gws
-        vpn_gws=$(with_account_creds "$account" aws ec2 describe-vpn-gateways \
+        vpn_gws=$(with_account_profile "$account" aws ec2 describe-vpn-gateways \
             --filters "Name=attachment.vpc-id,Values=$vpc_id" \
             --query 'VpnGateways[*].VpnGatewayId' --output text 2>/dev/null)
         for vpn_id in $vpn_gws; do
             [ -z "$vpn_id" ] && continue
-            with_account_creds "$account" aws ec2 detach-vpn-gateway --vpn-gateway-id "$vpn_id" --vpc-id "$vpc_id" 2>/dev/null || true
-            with_account_creds "$account" aws ec2 delete-vpn-gateway --vpn-gateway-id "$vpn_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 detach-vpn-gateway --vpn-gateway-id "$vpn_id" --vpc-id "$vpc_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-vpn-gateway --vpn-gateway-id "$vpn_id" 2>/dev/null || true
         done
 
         # Delete subnets
         local subnets
-        subnets=$(with_account_creds "$account" aws ec2 describe-subnets \
+        subnets=$(with_account_profile "$account" aws ec2 describe-subnets \
             --filters "Name=vpc-id,Values=$vpc_id" \
             --query 'Subnets[*].SubnetId' --output text 2>/dev/null)
         for subnet_id in $subnets; do
             [ -z "$subnet_id" ] && continue
-            with_account_creds "$account" aws ec2 delete-subnet --subnet-id "$subnet_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-subnet --subnet-id "$subnet_id" 2>/dev/null || true
         done
 
         # Delete non-main route tables
         local rts
-        rts=$(with_account_creds "$account" aws ec2 describe-route-tables \
+        rts=$(with_account_profile "$account" aws ec2 describe-route-tables \
             --filters "Name=vpc-id,Values=$vpc_id" \
             --query 'RouteTables[?Associations[0].Main!=`true`].RouteTableId' --output text 2>/dev/null)
         for rt_id in $rts; do
             [ -z "$rt_id" ] && continue
-            with_account_creds "$account" aws ec2 delete-route-table --route-table-id "$rt_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-route-table --route-table-id "$rt_id" 2>/dev/null || true
         done
 
         # Delete non-default security groups
         local sgs
-        sgs=$(with_account_creds "$account" aws ec2 describe-security-groups \
+        sgs=$(with_account_profile "$account" aws ec2 describe-security-groups \
             --filters "Name=vpc-id,Values=$vpc_id" \
             --query 'SecurityGroups[?GroupName!=`default`].GroupId' --output text 2>/dev/null)
         for sg_id in $sgs; do
             [ -z "$sg_id" ] && continue
-            with_account_creds "$account" aws ec2 delete-security-group --group-id "$sg_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-security-group --group-id "$sg_id" 2>/dev/null || true
         done
 
         # Delete VPC peering connections
         local peerings
-        peerings=$(with_account_creds "$account" aws ec2 describe-vpc-peering-connections \
+        peerings=$(with_account_profile "$account" aws ec2 describe-vpc-peering-connections \
             --filters "Name=requester-vpc-info.vpc-id,Values=$vpc_id" \
             --query 'VpcPeeringConnections[*].VpcPeeringConnectionId' --output text 2>/dev/null)
         for peer_id in $peerings; do
             [ -z "$peer_id" ] && continue
-            with_account_creds "$account" aws ec2 delete-vpc-peering-connection --vpc-peering-connection-id "$peer_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-vpc-peering-connection --vpc-peering-connection-id "$peer_id" 2>/dev/null || true
         done
 
         # Finally delete the VPC
-        with_account_creds "$account" aws ec2 delete-vpc --vpc-id "$vpc_id" 2>/dev/null || true
+        with_account_profile "$account" aws ec2 delete-vpc --vpc-id "$vpc_id" 2>/dev/null || true
     done
 
     # 2. Delete orphaned S3 buckets matching carina-acc-test*
     local buckets
-    buckets=$(with_account_creds "$account" aws s3api list-buckets \
+    buckets=$(with_account_profile "$account" aws s3api list-buckets \
         --query 'Buckets[?starts_with(Name, `carina-acc-test`)].Name' --output text 2>/dev/null)
     for bucket in $buckets; do
         [ -z "$bucket" ] && continue
         found=$((found + 1))
         echo "  Cleaning S3 bucket $bucket..."
-        with_account_creds "$account" aws s3 rb "s3://$bucket" --force 2>/dev/null || true
+        with_account_profile "$account" aws s3 rb "s3://$bucket" --force 2>/dev/null || true
     done
 
     # 3. Delete orphaned IAM roles
     local roles
-    roles=$(with_account_creds "$account" aws iam list-roles \
+    roles=$(with_account_profile "$account" aws iam list-roles \
         --query 'Roles[?contains(RoleName, `acceptance-test`) || contains(RoleName, `carina-acc`)].RoleName' --output text 2>/dev/null)
     for role in $roles; do
         [ -z "$role" ] && continue
@@ -503,25 +505,25 @@ deep_cleanup_account() {
         echo "  Cleaning IAM role $role..."
         # Detach all policies first
         local policies
-        policies=$(with_account_creds "$account" aws iam list-attached-role-policies --role-name "$role" \
+        policies=$(with_account_profile "$account" aws iam list-attached-role-policies --role-name "$role" \
             --query 'AttachedPolicies[*].PolicyArn' --output text 2>/dev/null)
         for policy_arn in $policies; do
             [ -z "$policy_arn" ] && continue
-            with_account_creds "$account" aws iam detach-role-policy --role-name "$role" --policy-arn "$policy_arn" 2>/dev/null || true
+            with_account_profile "$account" aws iam detach-role-policy --role-name "$role" --policy-arn "$policy_arn" 2>/dev/null || true
         done
-        with_account_creds "$account" aws iam delete-role --role-name "$role" 2>/dev/null || true
+        with_account_profile "$account" aws iam delete-role --role-name "$role" 2>/dev/null || true
     done
 
     # 4. Delete orphaned log groups
     local log_groups
-    log_groups=$(with_account_creds "$account" aws logs describe-log-groups \
+    log_groups=$(with_account_profile "$account" aws logs describe-log-groups \
         --log-group-name-prefix "/acceptance-test/" \
         --query 'logGroups[*].logGroupName' --output text 2>/dev/null)
     for lg in $log_groups; do
         [ -z "$lg" ] && continue
         found=$((found + 1))
         echo "  Cleaning log group $lg..."
-        with_account_creds "$account" aws logs delete-log-group --log-group-name "$lg" 2>/dev/null || true
+        with_account_profile "$account" aws logs delete-log-group --log-group-name "$lg" 2>/dev/null || true
     done
 
     # 5. Delete orphaned Route53 hosted zones from acceptance fixtures
@@ -531,7 +533,7 @@ deep_cleanup_account() {
     # 6. Delete orphaned ACM certificates from certificate tests
     local acm_cert_domain="acceptance-test.carina-rs-test.com"
     local certs
-    certs=$(with_account_creds "$account" aws acm list-certificates \
+    certs=$(with_account_profile "$account" aws acm list-certificates \
         --region ap-northeast-1 \
         --certificate-statuses PENDING_VALIDATION ISSUED INACTIVE EXPIRED VALIDATION_TIMED_OUT REVOKED FAILED \
         --query "CertificateSummaryList[?DomainName=='$acm_cert_domain'].CertificateArn" --output text 2>/dev/null)
@@ -541,14 +543,14 @@ deep_cleanup_account() {
         fi
         found=$((found + 1))
         echo "  Cleaning ACM certificate $cert_arn..."
-        with_account_creds "$account" aws acm delete-certificate \
+        with_account_profile "$account" aws acm delete-certificate \
             --region ap-northeast-1 \
             --certificate-arn "$cert_arn" 2>/dev/null || true
     done
 
     # 7. Delete transit gateways
     local tgws
-    tgws=$(with_account_creds "$account" aws ec2 describe-transit-gateways \
+    tgws=$(with_account_profile "$account" aws ec2 describe-transit-gateways \
         --filters "Name=state,Values=available,pending" \
         --query 'TransitGateways[*].TransitGatewayId' --output text 2>/dev/null)
     for tgw_id in $tgws; do
@@ -557,25 +559,25 @@ deep_cleanup_account() {
         echo "  Cleaning transit gateway $tgw_id..."
         # Delete attachments first
         local attachments
-        attachments=$(with_account_creds "$account" aws ec2 describe-transit-gateway-attachments \
+        attachments=$(with_account_profile "$account" aws ec2 describe-transit-gateway-attachments \
             --filters "Name=transit-gateway-id,Values=$tgw_id" "Name=state,Values=available" \
             --query 'TransitGatewayAttachments[*].TransitGatewayAttachmentId' --output text 2>/dev/null)
         for att_id in $attachments; do
             [ -z "$att_id" ] && continue
-            with_account_creds "$account" aws ec2 delete-transit-gateway-vpc-attachment --transit-gateway-attachment-id "$att_id" 2>/dev/null || true
+            with_account_profile "$account" aws ec2 delete-transit-gateway-vpc-attachment --transit-gateway-attachment-id "$att_id" 2>/dev/null || true
         done
-        with_account_creds "$account" aws ec2 delete-transit-gateway --transit-gateway-id "$tgw_id" 2>/dev/null || true
+        with_account_profile "$account" aws ec2 delete-transit-gateway --transit-gateway-id "$tgw_id" 2>/dev/null || true
     done
 
     # 8. Release Elastic IPs not associated with anything
     local eips
-    eips=$(with_account_creds "$account" aws ec2 describe-addresses \
+    eips=$(with_account_profile "$account" aws ec2 describe-addresses \
         --query 'Addresses[?AssociationId==null].AllocationId' --output text 2>/dev/null)
     for eip_id in $eips; do
         [ -z "$eip_id" ] && continue
         found=$((found + 1))
         echo "  Releasing Elastic IP $eip_id..."
-        with_account_creds "$account" aws ec2 release-address --allocation-id "$eip_id" 2>/dev/null || true
+        with_account_profile "$account" aws ec2 release-address --allocation-id "$eip_id" 2>/dev/null || true
     done
 
     echo "  $account: $found orphaned resources cleaned"
@@ -661,7 +663,7 @@ if [ "$COMMAND" = "deep-cleanup" ]; then
     for SLOT in $(seq 0 $((NUM_ACCOUNTS - 1))); do
         ACCOUNT="${ACCOUNTS[$SLOT]}"
         echo "  Authenticating $ACCOUNT..."
-        if ! with_account_creds "$ACCOUNT" aws sts get-caller-identity >/dev/null 2>&1; then
+        if ! with_account_profile "$ACCOUNT" aws sts get-caller-identity >/dev/null 2>&1; then
             echo "  WARNING: Failed to pre-authenticate $ACCOUNT"
         fi
     done
@@ -766,7 +768,7 @@ if [ "$COMMAND" = "full" ]; then
     for SLOT in $(seq 0 $((NUM_ACCOUNTS - 1))); do
         ACCOUNT="${ACCOUNTS[$SLOT]}"
         echo "  Authenticating $ACCOUNT..."
-        if ! with_account_creds "$ACCOUNT" aws sts get-caller-identity >/dev/null 2>&1; then
+        if ! with_account_profile "$ACCOUNT" aws sts get-caller-identity >/dev/null 2>&1; then
             echo "  WARNING: Failed to pre-authenticate $ACCOUNT"
         fi
     done

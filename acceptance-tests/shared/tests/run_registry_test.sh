@@ -131,6 +131,7 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$STUB_AWS_LOG"
 
 if [ "${1:-} ${2:-}" = 'configure export-credentials' ]; then
+    [ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 65
     [ "$#" -eq 6 ] && [ "$3" = --profile ] && [ "$5 $6" = '--format env' ] || exit 64
     printf 'export AWS_ACCESS_KEY_ID=FAKEKEY-%s\n' "$4"
     printf '%s\n' 'export AWS_SECRET_ACCESS_KEY=FAKESECRETVALUE0123456789' \
@@ -138,6 +139,8 @@ if [ "${1:-} ${2:-}" = 'configure export-credentials' ]; then
     exit 0
 fi
 if [ "${1:-}" = "sts" ] && [ "${2:-}" = "get-caller-identity" ]; then
+    [ -n "${AWS_PROFILE:-}" ] || exit 65
+    [ -z "${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 65
     exit 0
 fi
 

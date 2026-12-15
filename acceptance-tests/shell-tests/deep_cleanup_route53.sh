@@ -35,17 +35,8 @@ set -euo pipefail
 # Shell quoting keeps every invocation on one line, even for multiline JSON.
 printf '%q ' "$@" >> "$AWS_LOG"
 printf '\n' >> "$AWS_LOG"
-if [ "${1:-} ${2:-}" = 'configure export-credentials' ]; then
-    [ "$*" = 'configure export-credentials --profile carina-test-009 --format env' ] || exit 64
-    printf '%s\n' 'export AWS_ACCESS_KEY_ID=ASIAFAKEFAKEFAKEFAKE' \
-        'export AWS_SECRET_ACCESS_KEY=FAKESECRETVALUE0123456789' \
-        'export AWS_SESSION_TOKEN=FAKESESSIONTOKEN'
-    exit 0
-fi
-[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 64
-[ "${AWS_ACCESS_KEY_ID:-}" = ASIAFAKEFAKEFAKEFAKE ] || exit 64
-[ "${AWS_SECRET_ACCESS_KEY:-}" = FAKESECRETVALUE0123456789 ] || exit 64
-[ "${AWS_SESSION_TOKEN:-}" = FAKESESSIONTOKEN ] || exit 64
+[ "${AWS_PROFILE:-}" = carina-test-009 ] || exit 64
+[ -z "${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 64
 [ "${1:-}" = route53 ] || exit 65
 operation="$2"
 shift 2

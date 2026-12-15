@@ -2,8 +2,9 @@
 # Runs iam_roles acceptance tests.
 #
 # Custom-runner directories are skipped by acceptance-tests/run-tests.sh,
-# matching s3_bucket_data_source. Carina resolves the selected profile and SSO
-# credentials in the host. If the session has expired, run
+# matching s3_bucket_data_source.
+# The harness expands the AWS_PROFILE account's credentials for each carina invocation.
+# If the session has expired, run
 # `aws sso login --profile <profile>`.
 # Examples:
 #   AWS_PROFILE=carina-test-000 ./run.sh [filter]

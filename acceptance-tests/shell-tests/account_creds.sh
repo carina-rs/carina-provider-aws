@@ -11,6 +11,7 @@ trap 'rm -rf "$TEST_TMP"' EXIT
 mkdir -p "$TEST_TMP/bin" "$TEST_TMP/record"
 export AWS_CALL_LOG="$TEST_TMP/aws.log" CARINA_RECORD_DIR="$TEST_TMP/record"
 export ACCOUNT_TEST_MARKER="$TEST_TMP/executed"
+export AWS_CONFIG_FILE="$TEST_TMP/host-config" AWS_SHARED_CREDENTIALS_FILE="$TEST_TMP/host-credentials"
 export PATH="$TEST_TMP/bin:$PATH"
 unset AWS_PROFILE AWS_DEFAULT_PROFILE
 
@@ -18,6 +19,14 @@ cat > "$TEST_TMP/bin/aws" <<'STUB'
 #!/bin/bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$AWS_CALL_LOG"
+if [ "$*" = 'sts get-caller-identity' ]; then
+    [ "${AWS_PROFILE:-}" = carina-test-cli ] || exit 64
+    [ -z "${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 65
+    [ "$AWS_CONFIG_FILE" = "${CARINA_RECORD_DIR%/record}/host-config" ] || exit 66
+    [ "$AWS_SHARED_CREDENTIALS_FILE" = "${CARINA_RECORD_DIR%/record}/host-credentials" ] || exit 66
+    printf '%s\n' "$AWS_PROFILE"
+    exit 0
+fi
 [ "$#" -eq 6 ] && [ "$1 $2 $3" = 'configure export-credentials --profile' ] &&
     [ "$5 $6" = '--format env' ] || exit 64
 [ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 65
@@ -46,6 +55,9 @@ STUB
 cat > "$TEST_TMP/candidate carina" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+[ "${AWS_CONFIG_FILE:-}" = /dev/null ] || exit 66
+[ "${AWS_SHARED_CREDENTIALS_FILE:-}" = /dev/null ] || exit 66
+[ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 67
 compgen -e | LC_ALL=C sort > "$CARINA_RECORD_DIR/names"
 printf '%s\n' "${0##*/}" > "$CARINA_RECORD_DIR/binary"
 printf '%s\n' "$0" "$@" >> "$CARINA_RECORD_DIR/argv"
@@ -75,15 +87,21 @@ reset_case() {
     export FAKE_AWS_MODE=valid
     unset FAKE_CARINA_STATUS
 }
-assert_expanded() {
+assert_isolated() {
     local name
     [ -f "$CARINA_RECORD_DIR/names" ] || fail 'fake carina did not run'
     while IFS= read -r name; do
         case "$name" in
-            AWS_PROFILE|AWS_DEFAULT_PROFILE|AWS_SECURITY_TOKEN)
+            AWS_PROFILE|AWS_DEFAULT_PROFILE)
                 fail "carina received $name" ;;
         esac
     done < "$CARINA_RECORD_DIR/names"
+}
+assert_expanded() {
+    assert_isolated
+    if [[ "$(<"$CARINA_RECORD_DIR/names")" == *AWS_SECURITY_TOKEN* ]]; then
+        fail 'carina received AWS_SECURITY_TOKEN'
+    fi
     assert_equal 'access key was not expanded' ASIAFAKEFAKEFAKEFAKE "$(<"$CARINA_RECORD_DIR/access")"
     assert_equal 'secret key was not expanded' FAKESECRETVALUE0123456789 "$(<"$CARINA_RECORD_DIR/secret")"
     assert_equal 'session token was not expanded' FAKESESSIONTOKEN "$(<"$CARINA_RECORD_DIR/token")"
@@ -127,14 +145,40 @@ assert_equal 'previous installer is not idempotent' "$TEST_TMP/previous carina" 
 )
 echo 'PASS: sourcing is side-effect-free and installers are absolute and idempotent'
 
+for invalid in '' account-creds-test-missing-command "$TEST_TMP/missing-dir/carina"; do
+    reset_case
+    (
+        CARINA_BIN="$invalid"
+        expect_failure 1 carina_install_account_creds_shim
+    )
+    assert_contains 'candidate resolution diagnostic missing' "$(<"$TEST_TMP/output")" 'ERROR: cannot resolve CARINA_BIN'
+    (
+        CARINA_PREVIOUS_BIN="$invalid"
+        expect_failure 1 carina_install_previous_account_creds_shim
+    )
+    assert_contains 'previous resolution diagnostic missing' "$(<"$TEST_TMP/output")" 'ERROR: cannot resolve CARINA_PREVIOUS_BIN'
+done
+echo 'PASS: installer resolution failures name the variable'
+
 reset_case
 expect_failure 1 with_account_creds '' "$CARINA_BIN" plan .
 assert_contains 'empty-account diagnostic missing' "$(<"$TEST_TMP/output")" 'ERROR: account profile is empty'
 [ ! -s "$AWS_CALL_LOG" ] || fail 'empty account invoked aws'
+expect_failure 1 with_account_profile '' aws sts get-caller-identity
+assert_contains 'empty AWS CLI account diagnostic missing' "$(<"$TEST_TMP/output")" 'ERROR: account profile is empty'
+[ ! -s "$AWS_CALL_LOG" ] || fail 'empty AWS CLI account invoked aws'
 
 export AWS_DEFAULT_PROFILE=stale-default AWS_ACCESS_KEY_ID=STALEACCESS
 export AWS_SECRET_ACCESS_KEY=STALESECRET AWS_SESSION_TOKEN=STALETOKEN
 export AWS_SECURITY_TOKEN=STALESECURITY AWS_CREDENTIAL_EXPIRATION=STALEEXPIRATION
+reset_case
+profile_output=$(AWS_PROFILE=stale-profile with_account_profile carina-test-cli aws sts get-caller-identity)
+assert_equal 'AWS CLI did not receive the selected profile' carina-test-cli "$profile_output"
+assert_equal 'AWS CLI exported credentials' 'sts get-caller-identity' "$(<"$AWS_CALL_LOG")"
+assert_equal 'AWS CLI wrapper changed caller keys' STALEACCESS "$AWS_ACCESS_KEY_ID"
+assert_equal 'AWS CLI wrapper changed caller default profile' stale-default "$AWS_DEFAULT_PROFILE"
+echo 'PASS: AWS CLI receives its profile and configuration without stale keys or exports'
+
 reset_case
 AWS_PROFILE=carina-test-000 "$CARINA_BIN" plan .
 assert_expanded
@@ -159,15 +203,28 @@ echo 'PASS: previous shim expands credentials and invokes the previous binary'
 
 reset_case
 (
-    unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+    unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN AWS_CREDENTIAL_EXPIRATION
     "$CARINA_BIN" validate .
 )
 [ ! -s "$AWS_CALL_LOG" ] || fail 'no-profile invocation exported credentials'
 assert_equal 'no-profile invocation did not run' 'candidate carina' "$(<"$CARINA_RECORD_DIR/binary")"
-if [[ "$(<"$CARINA_RECORD_DIR/names")" == *AWS_DEFAULT_PROFILE* ]]; then
-    fail 'no-profile invocation received AWS_DEFAULT_PROFILE'
-fi
+assert_isolated
+while IFS= read -r name; do
+    case "$name" in
+        AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|AWS_SECURITY_TOKEN|AWS_CREDENTIAL_EXPIRATION)
+            fail "no-profile invocation received $name" ;;
+    esac
+done < "$CARINA_RECORD_DIR/names"
 echo 'PASS: no-profile invocation needs no AWS export'
+
+for shim in "$CARINA_BIN" "$CARINA_PREVIOUS_BIN"; do
+    reset_case
+    export FAKE_AWS_MODE=fail
+    AWS_PROFILE=carina-test-version "$shim" --version
+    assert_isolated
+    [ ! -s "$AWS_CALL_LOG" ] || fail '--version exported credentials'
+done
+echo 'PASS: --version stays isolated and skips credential expansion for both shims'
 
 for invalid in '' "$TEST_TMP/missing" "$TEST_TMP/not-executable" "$CARINA_BIN" "$CARINA_PREVIOUS_BIN"; do
     reset_case

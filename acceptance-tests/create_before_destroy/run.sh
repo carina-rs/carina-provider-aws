@@ -485,7 +485,7 @@ assert_acm_certificate_deleted() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(with_account_creds "$AWS_PROFILE" aws acm describe-certificate \
+    if output=$(with_account_profile "$AWS_PROFILE" aws acm describe-certificate \
         --certificate-arn "$old_arn" --region ap-northeast-1 2>&1); then
         echo "FAIL"
         echo "  ERROR: old certificate still exists: $old_arn"
@@ -513,7 +513,7 @@ assert_iam_role_deleted() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(with_account_creds "$AWS_PROFILE" aws iam get-role --role-name "$old_name" 2>&1); then
+    if output=$(with_account_profile "$AWS_PROFILE" aws iam get-role --role-name "$old_name" 2>&1); then
         echo "FAIL"
         echo "  ERROR: old role still exists: $old_name"
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
@@ -568,7 +568,7 @@ assert_acm_validation_record_present() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(with_account_creds "$AWS_PROFILE" aws route53 list-resource-record-sets \
+    if output=$(with_account_profile "$AWS_PROFILE" aws route53 list-resource-record-sets \
         --hosted-zone-id "$zone_id" \
         --start-record-name "$record_name" \
         --start-record-type CNAME --max-items 1 --output json 2>&1) && \

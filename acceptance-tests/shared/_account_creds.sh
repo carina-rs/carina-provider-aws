@@ -1,6 +1,21 @@
 #!/bin/bash
 # Credential expansion shared by runners and executable shims. Safe to source.
 
+# Keep profile settings available to the AWS CLI.
+with_account_profile() (
+    set +x
+    local account="${1:-}"
+    if [ -z "$account" ]; then
+        echo "ERROR: account profile is empty; cannot run AWS CLI" >&2
+        exit 1
+    fi
+    shift
+
+    unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+    unset AWS_CREDENTIAL_EXPIRATION AWS_DEFAULT_PROFILE
+    AWS_PROFILE="$account" "$@"
+)
+
 with_account_creds() (
     set +x
     local account="${1:-}"
@@ -32,6 +47,12 @@ with_account_creds() (
     "$@"
 )
 
+_carina_shim_exec_isolated() {
+    unset AWS_PROFILE AWS_DEFAULT_PROFILE
+    export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null
+    exec "$@"
+}
+
 carina_shim_exec() {
     local real_bin="${1:-}"
     shift
@@ -42,25 +63,33 @@ carina_shim_exec() {
         echo 'ERROR: carina must be invoked through $CARINA_BIN (the account-credentials shim); source acceptance-tests/shared/_helpers.sh or run-tests.sh' >&2
         exit 2
     fi
-    if [ -n "${AWS_PROFILE:-}" ]; then
+    if [ "${1:-}" != --version ] && [ -n "${AWS_PROFILE:-}" ]; then
         local status=0
-        with_account_creds "$AWS_PROFILE" "$real_bin" "$@" || status=$?
+        with_account_creds "$AWS_PROFILE" _carina_shim_exec_isolated "$real_bin" "$@" || status=$?
         exit "$status"
     fi
-    unset AWS_PROFILE AWS_DEFAULT_PROFILE
-    exec "$real_bin" "$@"
+    _carina_shim_exec_isolated "$real_bin" "$@"
 }
 
 carina_install_account_creds_shim() {
     local shim_dir real_dir
-    shim_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/bin" && pwd -P)" || return 1
+    shim_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/bin" && pwd -P)" || {
+        echo "ERROR: cannot resolve CARINA_BIN shim directory" >&2
+        return 1
+    }
     if [ "${CARINA_BIN:-}" -ef "$shim_dir/carina" ]; then
         return 0
     fi
-    if [[ "$CARINA_BIN" != */* ]] && [ ! -f "$CARINA_BIN" ]; then
-        CARINA_BIN="$(type -P "$CARINA_BIN")" || return 1
+    if [[ "${CARINA_BIN:-}" != */* ]] && [ ! -f "${CARINA_BIN:-}" ]; then
+        CARINA_BIN="$(type -P "${CARINA_BIN:-}")" || {
+            echo "ERROR: cannot resolve CARINA_BIN command" >&2
+            return 1
+        }
     fi
-    real_dir="$(cd "$(dirname "$CARINA_BIN")" && pwd -P)" || return 1
+    real_dir="$(cd "$(dirname "$CARINA_BIN")" && pwd -P)" || {
+        echo "ERROR: cannot resolve CARINA_BIN directory" >&2
+        return 1
+    }
     CARINA_BIN="$real_dir/$(basename "$CARINA_BIN")"
     export _CARINA_ACCEPTANCE_REAL_BIN="$CARINA_BIN"
     export CARINA_BIN="$shim_dir/carina"
@@ -68,14 +97,23 @@ carina_install_account_creds_shim() {
 
 carina_install_previous_account_creds_shim() {
     local shim_dir real_dir
-    shim_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/bin" && pwd -P)" || return 1
+    shim_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/bin" && pwd -P)" || {
+        echo "ERROR: cannot resolve CARINA_PREVIOUS_BIN shim directory" >&2
+        return 1
+    }
     if [ "${CARINA_PREVIOUS_BIN:-}" -ef "$shim_dir/carina-previous" ]; then
         return 0
     fi
-    if [[ "$CARINA_PREVIOUS_BIN" != */* ]] && [ ! -f "$CARINA_PREVIOUS_BIN" ]; then
-        CARINA_PREVIOUS_BIN="$(type -P "$CARINA_PREVIOUS_BIN")" || return 1
+    if [[ "${CARINA_PREVIOUS_BIN:-}" != */* ]] && [ ! -f "${CARINA_PREVIOUS_BIN:-}" ]; then
+        CARINA_PREVIOUS_BIN="$(type -P "${CARINA_PREVIOUS_BIN:-}")" || {
+            echo "ERROR: cannot resolve CARINA_PREVIOUS_BIN command" >&2
+            return 1
+        }
     fi
-    real_dir="$(cd "$(dirname "$CARINA_PREVIOUS_BIN")" && pwd -P)" || return 1
+    real_dir="$(cd "$(dirname "$CARINA_PREVIOUS_BIN")" && pwd -P)" || {
+        echo "ERROR: cannot resolve CARINA_PREVIOUS_BIN directory" >&2
+        return 1
+    }
     CARINA_PREVIOUS_BIN="$real_dir/$(basename "$CARINA_PREVIOUS_BIN")"
     export _CARINA_ACCEPTANCE_PREVIOUS_REAL_BIN="$CARINA_PREVIOUS_BIN"
     export CARINA_PREVIOUS_BIN="$shim_dir/carina-previous"

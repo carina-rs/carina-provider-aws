@@ -42,9 +42,17 @@ assert_fails() {
 }
 
 fixture_commit() {
+    local tree parent commit
+    local -a parents=()
     "$REAL_GIT" -C "$1" add -A
-    "$REAL_GIT" -C "$1" -c user.name=Fixture -c user.email=fixture@example.invalid \
-        -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm "$2"
+    tree=$("$REAL_GIT" -C "$1" write-tree)
+    if parent=$("$REAL_GIT" -C "$1" rev-parse --verify HEAD 2>/dev/null); then
+        parents=(-p "$parent")
+    fi
+    commit=$(printf '%s\n' "$2" | GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid \
+        GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid \
+        "$REAL_GIT" -C "$1" -c commit.gpgsign=false commit-tree "$tree" ${parents[@]+"${parents[@]}"})
+    "$REAL_GIT" -C "$1" update-ref HEAD "$commit"
 }
 fixture_protocol() {
     mkdir -p "$CARINA_REPO/carina-provider-protocol/src"
@@ -139,6 +147,8 @@ fixture_commit "$PROVIDER_REPO" missing-manifest
 cat > "$CARINA_BIN" <<'STUB'
 #!/bin/bash
 [ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 80
+[ "${AWS_CONFIG_FILE:-}" = /dev/null ] || exit 81
+[ "${AWS_SHARED_CREDENTIALS_FILE:-}" = /dev/null ] || exit 81
 echo "$*" >> "$CANDIDATE_LOG"
 [ "$*" = --version ] || exit 70
 echo "${STUB_CANDIDATE_OUTPUT:-carina 0.19.0 (${STUB_CANDIDATE_COMMIT:-${CARINA_19:0:12}} 2026-12-13)}"
@@ -146,6 +156,8 @@ STUB
 cat > "$PREBUILT_BIN" <<'STUB'
 #!/bin/bash
 [ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}" ] || exit 80
+[ "${AWS_CONFIG_FILE:-}" = /dev/null ] || exit 81
+[ "${AWS_SHARED_CREDENTIALS_FILE:-}" = /dev/null ] || exit 81
 [ "$*" = --version ] || exit 71
 echo "carina ${STUB_PREVIOUS_VERSION:-0.18.0} (fdf01e6 2026-12-13)"
 STUB
