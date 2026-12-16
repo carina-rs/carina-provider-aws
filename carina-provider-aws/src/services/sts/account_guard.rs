@@ -27,13 +27,13 @@ pub fn check_account_id(
     if !forbidden.is_empty() && forbidden.iter().any(|a| a == account_id) {
         return Err(format!(
             "AWS account ID {account_id} is in forbidden_account_ids {forbidden:?}; \
-             refusing to operate against this account"
+             refusing to operate against this account. Check the AWS credentials in your environment."
         ));
     }
     if !allowed.is_empty() && !allowed.iter().any(|a| a == account_id) {
         return Err(format!(
             "AWS account ID {account_id} is not in allowed_account_ids {allowed:?}; \
-             refusing to operate against this account"
+             refusing to operate against this account. Check the AWS credentials in your environment."
         ));
     }
     Ok(())
@@ -112,40 +112,28 @@ mod tests {
     }
 
     #[test]
-    fn allowed_miss_fails_and_names_both_lists_and_account() {
+    fn allowed_miss_fails_with_credential_advice() {
         let allowed = vec!["111111111111".to_string(), "222222222222".to_string()];
         let err = check_account_id("999999999999", &allowed, &[])
             .expect_err("should fail when caller is not in allowed list");
-        assert!(
-            err.contains("999999999999"),
-            "error must name actual account: {err}"
-        );
-        assert!(
-            err.contains("111111111111"),
-            "error must name expected list: {err}"
-        );
-        assert!(
-            err.contains("222222222222"),
-            "error must name full expected list: {err}"
-        );
-        assert!(
-            err.contains("allowed_account_ids"),
-            "error must name the rule: {err}"
+        assert_eq!(
+            err,
+            "AWS account ID 999999999999 is not in allowed_account_ids \
+             [\"111111111111\", \"222222222222\"]; refusing to operate against this account. \
+             Check the AWS credentials in your environment."
         );
     }
 
     #[test]
-    fn forbidden_match_fails_and_names_both_lists_and_account() {
-        let forbidden = vec!["412038850359".to_string()];
-        let err = check_account_id("412038850359", &[], &forbidden)
+    fn forbidden_match_fails_with_credential_advice() {
+        let forbidden = vec!["111111111111".to_string(), "222222222222".to_string()];
+        let err = check_account_id("222222222222", &[], &forbidden)
             .expect_err("should fail when caller is in forbidden list");
-        assert!(
-            err.contains("412038850359"),
-            "error must name actual account: {err}"
-        );
-        assert!(
-            err.contains("forbidden_account_ids"),
-            "error must name the rule: {err}"
+        assert_eq!(
+            err,
+            "AWS account ID 222222222222 is in forbidden_account_ids \
+             [\"111111111111\", \"222222222222\"]; refusing to operate against this account. \
+             Check the AWS credentials in your environment."
         );
     }
 

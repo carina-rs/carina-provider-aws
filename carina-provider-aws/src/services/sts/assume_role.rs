@@ -67,7 +67,8 @@ pub fn check_cross_account(role_arn: &str, allowed_account_ids: &[String]) -> Re
         Err(format!(
             "assume_role.role_arn '{role_arn}' targets account {target}, \
              which is not in allowed_account_ids {allowed_account_ids:?}; \
-             refusing to configure provider with this cross-account role"
+             refusing to configure provider with this cross-account role. \
+             Check assume_role.role_arn and allowed_account_ids in the provider configuration."
         ))
     }
 }
@@ -191,15 +192,16 @@ mod tests {
     }
 
     #[test]
-    fn check_cross_account_target_not_in_allow_list_fails() {
-        let allowed = vec!["111111111111".to_string()];
-        let err = check_cross_account("arn:aws:iam::412038850359:role/foo", &allowed)
+    fn check_cross_account_target_not_in_allow_list_fails_with_config_advice() {
+        let allowed = vec!["111111111111".to_string(), "222222222222".to_string()];
+        let err = check_cross_account("arn:aws:iam::999999999999:role/foo", &allowed)
             .expect_err("should reject cross-account role");
-        assert!(err.contains("412038850359"), "must name target: {err}");
-        assert!(err.contains("111111111111"), "must name allow list: {err}");
-        assert!(
-            err.contains("assume_role.role_arn"),
-            "must name rule: {err}"
+        assert_eq!(
+            err,
+            "assume_role.role_arn 'arn:aws:iam::999999999999:role/foo' targets account 999999999999, \
+             which is not in allowed_account_ids [\"111111111111\", \"222222222222\"]; \
+             refusing to configure provider with this cross-account role. \
+             Check assume_role.role_arn and allowed_account_ids in the provider configuration."
         );
     }
 
