@@ -24,6 +24,14 @@ use crate::read_models_generated::{S3BucketDataSourceReadModel, S3BucketReadMode
 use crate::s3_delete::VersionedObjectId;
 use crate::send_models_generated::{S3BucketCreateInput, S3BucketUpdateInput};
 
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "'{bucket}'. This may indicate insufficient IAM permissions or the bucket is owned by a different AWS account."
+)]
+pub(crate) struct S3BucketAccessDenied {
+    bucket: String,
+}
+
 /// Both listed versions and delete markers must name a version before deletion.
 fn s3_cleanup_identifier(
     id: &ResourceId,
@@ -205,11 +213,12 @@ impl AwsProvider {
 
                 match error_kind {
                     HeadBucketErrorKind::NotFound => Ok(ReadOutcome::not_found(id.clone())),
-                    HeadBucketErrorKind::AccessDenied => Err(LocalReadError::api_error(format!(
-                        "Access denied for bucket '{}'. This may indicate insufficient IAM \
-                         permissions or the bucket is owned by a different AWS account.",
-                        name
-                    ))
+                    HeadBucketErrorKind::AccessDenied => Err(LocalReadError::api_error_caused_by(
+                        "Access denied for bucket",
+                        S3BucketAccessDenied {
+                            bucket: name.to_string(),
+                        },
+                    )
                     .for_resource(id.clone())
                     .into()),
                     HeadBucketErrorKind::Other => Err(err.into()),

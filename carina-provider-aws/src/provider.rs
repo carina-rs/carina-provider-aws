@@ -38,6 +38,12 @@ use crate::read_back::{
 use crate::read_model::{AwsReadError, AwsReadErrorKind, LocalReadError, ReadScope};
 use crate::{AwsCreateResource, AwsProvider};
 
+#[derive(Debug, thiserror::Error)]
+#[error("{resource_type}")]
+pub(crate) struct UnknownReadResourceType {
+    resource_type: String,
+}
+
 pub(crate) const POLL_AFTER_SECS: u32 = 5;
 /// Four describe attempts after delays totaling 65 seconds. Each paginated
 /// describe is capped at two pages, because in production WASM an individual
@@ -1422,10 +1428,12 @@ impl AwsProvider {
             "route53.RecordSet" => self.read_route53_record_set(id, identifier).await,
             "acm.Certificate" => self.read_acm_certificate(id, identifier).await,
             "sqs.Queue" => self.read_sqs_queue(id, identifier).await,
-            _ => Err(LocalReadError::internal(format!(
-                "Unknown resource type: {}",
-                id.resource_type
-            ))
+            _ => Err(LocalReadError::internal_caused_by(
+                "Unknown resource type",
+                UnknownReadResourceType {
+                    resource_type: id.resource_type.clone(),
+                },
+            )
             .for_resource(id.clone())
             .into()),
         }

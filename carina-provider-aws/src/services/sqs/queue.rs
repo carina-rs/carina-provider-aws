@@ -735,6 +735,12 @@ fn json_to_redrive_allow_policy(json: &serde_json::Value) -> Result<Value, SqsRe
     Ok(Value::Concrete(ConcreteValue::Map(out)))
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("{queue_url}")]
+pub(crate) struct InvalidSqsQueueUrl {
+    queue_url: String,
+}
+
 impl AwsProvider {
     /// Read an SQS Queue by its URL (the provider identifier).
     pub(crate) async fn read_sqs_queue(
@@ -780,8 +786,13 @@ impl AwsProvider {
             .next()
             .filter(|name| !name.is_empty())
             .ok_or_else(|| {
-                LocalReadError::internal(format!("invalid SQS queue URL identifier: {queue_url}"))
-                    .for_resource(id.clone())
+                LocalReadError::internal_caused_by(
+                    "invalid SQS queue URL identifier",
+                    InvalidSqsQueueUrl {
+                        queue_url: queue_url.to_string(),
+                    },
+                )
+                .for_resource(id.clone())
             })?;
         let attributes = result.attributes();
 

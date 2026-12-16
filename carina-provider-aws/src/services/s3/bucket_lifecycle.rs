@@ -434,6 +434,14 @@ fn parse_lifecycle_date(id: &ResourceId, field: &str, value: &str) -> ProviderRe
     })
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("{field} returned by S3")]
+pub(crate) struct S3LifecycleDateFormatError {
+    field: String,
+    #[source]
+    source: aws_smithy_types::date_time::DateTimeFormatError,
+}
+
 fn lifecycle_date_value(
     id: &ResourceId,
     field: &str,
@@ -442,9 +450,15 @@ fn lifecycle_date_value(
     value
         .fmt(Format::DateTime)
         .map(|value| Value::Concrete(ConcreteValue::String(value.into())))
-        .map_err(|error| {
-            LocalReadError::api_error(format!("failed to format {field} returned by S3: {error}"))
-                .for_resource(id.clone())
+        .map_err(|source| {
+            LocalReadError::api_error_caused_by(
+                "failed to format",
+                S3LifecycleDateFormatError {
+                    field: field.to_string(),
+                    source,
+                },
+            )
+            .for_resource(id.clone())
         })
 }
 

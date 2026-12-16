@@ -197,48 +197,61 @@ impl local_cause::Sealed for crate::services::sqs::queue::SqsAttributeDecodeErro
 impl LocalCause for crate::services::sqs::queue::SqsAttributeDecodeError {}
 impl local_cause::Sealed for crate::services::route53::record_set::RecordSetIdentityError {}
 impl LocalCause for crate::services::route53::record_set::RecordSetIdentityError {}
+impl local_cause::Sealed for crate::provider::UnknownReadResourceType {}
+impl LocalCause for crate::provider::UnknownReadResourceType {}
+impl local_cause::Sealed for crate::services::s3::bucket::S3BucketAccessDenied {}
+impl LocalCause for crate::services::s3::bucket::S3BucketAccessDenied {}
+impl local_cause::Sealed for crate::services::s3::bucket_lifecycle::S3LifecycleDateFormatError {}
+impl LocalCause for crate::services::s3::bucket_lifecycle::S3LifecycleDateFormatError {}
+impl local_cause::Sealed for crate::services::sqs::queue::InvalidSqsQueueUrl {}
+impl LocalCause for crate::services::sqs::queue::InvalidSqsQueueUrl {}
+impl local_cause::Sealed for InvalidReadSchema {}
+impl LocalCause for InvalidReadSchema {}
+impl local_cause::Sealed for UnknownReadAttribute {}
+impl LocalCause for UnknownReadAttribute {}
 
-/// Decode, schema, and invariant failures, with no SDK/ProviderError constructor.
+/// Decode, schema, and invariant failures with static messages and sealed causes.
 #[derive(Debug)]
 pub(crate) struct LocalReadError {
     error: ProviderError,
 }
 
 impl LocalReadError {
-    #[allow(dead_code)]
-    pub(crate) fn invalid_input(message: impl Into<ProviderText>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn invalid_input(message: &'static str) -> Self {
         Self {
-            error: ProviderError::invalid_input(message),
+            error: ProviderError::invalid_input(ProviderText::from(message)),
         }
     }
 
-    pub(crate) fn invalid_input_caused_by(
-        message: impl Into<ProviderContext>,
-        cause: impl LocalCause,
-    ) -> Self {
+    pub(crate) fn invalid_input_caused_by(message: &'static str, cause: impl LocalCause) -> Self {
         Self {
-            error: ProviderError::invalid_input_caused_by(message, cause),
+            error: ProviderError::invalid_input_caused_by(ProviderContext::from(message), cause),
         }
     }
 
-    pub(crate) fn internal(message: impl Into<ProviderText>) -> Self {
+    pub(crate) fn internal(message: &'static str) -> Self {
         Self {
-            error: ProviderError::internal(message),
+            error: ProviderError::internal(ProviderText::from(message)),
         }
     }
 
-    pub(crate) fn api_error(message: impl Into<ProviderText>) -> Self {
+    pub(crate) fn internal_caused_by(message: &'static str, cause: impl LocalCause) -> Self {
         Self {
-            error: ProviderError::api_error(message),
+            error: ProviderError::internal_caused_by(ProviderContext::from(message), cause),
         }
     }
 
-    pub(crate) fn api_error_caused_by(
-        message: impl Into<ProviderContext>,
-        cause: impl LocalCause,
-    ) -> Self {
+    #[cfg(test)]
+    pub(crate) fn api_error(message: &'static str) -> Self {
         Self {
-            error: ProviderError::api_error_caused_by(message, cause),
+            error: ProviderError::api_error(ProviderText::from(message)),
+        }
+    }
+
+    pub(crate) fn api_error_caused_by(message: &'static str, cause: impl LocalCause) -> Self {
+        Self {
+            error: ProviderError::api_error_caused_by(ProviderContext::from(message), cause),
         }
     }
 
@@ -537,6 +550,13 @@ pub fn out_of_range_duration_applied_state_for_protocol_test() -> AppliedState {
     )
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("for {resource_type} is invalid: {message}")]
+struct InvalidReadSchema {
+    resource_type: String,
+    message: String,
+}
+
 /// Return the one validated schema instance used by a generated read model.
 pub(crate) fn cached_validated_read_schema(
     resource_type: &str,
@@ -547,10 +567,21 @@ pub(crate) fn cached_validated_read_schema(
         .get_or_init(|| build().validate().map_err(|error| error.to_string()))
         .as_ref()
         .map_err(|error| {
-            LocalReadError::internal(format!(
-                "generated read schema for {resource_type} is invalid: {error}"
-            ))
+            LocalReadError::internal_caused_by(
+                "generated read schema",
+                InvalidReadSchema {
+                    resource_type: resource_type.to_string(),
+                    message: error.clone(),
+                },
+            )
         })
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{resource_type} read model emitted unknown attribute {attribute}")]
+struct UnknownReadAttribute {
+    resource_type: String,
+    attribute: String,
 }
 
 /// Canonicalize every generated `Value` field against the same cached schema
@@ -568,9 +599,13 @@ pub(crate) fn validate_read_attributes(
     let mut canonical = HashMap::with_capacity(attributes.len());
     for (name, value) in std::mem::take(attributes) {
         let attribute = schema.effective_attribute(&name).ok_or_else(|| {
-            LocalReadError::internal(format!(
-                "generated {resource_type} read model emitted unknown attribute {name}"
-            ))
+            LocalReadError::internal_caused_by(
+                "generated",
+                UnknownReadAttribute {
+                    resource_type: resource_type.to_string(),
+                    attribute: name.clone(),
+                },
+            )
         })?;
         if let Some(value) = attribute.canonicalize_state(value).into_present() {
             canonical.insert(name, value);
@@ -587,6 +622,47 @@ mod tests {
     use carina_core::resource::{ConcreteValue, Value};
 
     use super::{AwsReadErrorKind, validate_read_attributes};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn local_read_error_constructors_require_static_messages() {
+        use super::{LocalReadError, UnknownReadAttribute};
+        use carina_core::test_utils::provider_text::BindProviderText;
+
+        // LocalReadError constructor signatures (Self = LocalReadError):
+        // invalid_input(&'static str) -> Self; // cfg(test)
+        // invalid_input_caused_by(&'static str, impl LocalCause) -> Self;
+        // internal(&'static str) -> Self;
+        // internal_caused_by(&'static str, impl LocalCause) -> Self;
+        // api_error(&'static str) -> Self; // cfg(test)
+        // api_error_caused_by(&'static str, impl LocalCause) -> Self;
+        // String/ProviderText messages and non-static &str cannot be passed;
+        // dynamic details must be one of the concrete sealed LocalCause types.
+        let _: fn(&'static str) -> LocalReadError = LocalReadError::invalid_input;
+        let _: fn(&'static str) -> LocalReadError = LocalReadError::internal;
+        let _: fn(&'static str) -> LocalReadError = LocalReadError::api_error;
+        let _: fn(&'static str, UnknownReadAttribute) -> LocalReadError =
+            LocalReadError::invalid_input_caused_by;
+        let _: fn(&'static str, UnknownReadAttribute) -> LocalReadError =
+            LocalReadError::internal_caused_by;
+        let _: fn(&'static str, UnknownReadAttribute) -> LocalReadError =
+            LocalReadError::api_error_caused_by;
+
+        let schema = crate::schemas::generated::acm::certificate::acm_certificate_config()
+            .schema
+            .validate()
+            .expect("generated ACM schema");
+        let mut attributes = HashMap::from([(
+            "unexpected".to_string(),
+            Value::Concrete(ConcreteValue::Bool(true)),
+        )]);
+        let error = validate_read_attributes("acm.Certificate", &schema, &mut attributes)
+            .expect_err("unknown generated attributes must be rejected");
+        assert_eq!(
+            error.into_provider_error().into_host_for_test().to_string(),
+            "generated: acm.Certificate read model emitted unknown attribute unexpected"
+        );
+    }
 
     #[test]
     fn typed_read_error_constructors() {
