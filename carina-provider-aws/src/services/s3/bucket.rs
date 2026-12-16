@@ -26,10 +26,19 @@ use crate::send_models_generated::{S3BucketCreateInput, S3BucketUpdateInput};
 
 #[derive(Debug, thiserror::Error)]
 #[error(
-    "'{bucket}'. This may indicate insufficient IAM permissions or the bucket is owned by a different AWS account."
+    "'{bucket}'. This may indicate insufficient IAM permissions or the bucket is owned by a different AWS account.",
+    bucket = .bucket.as_str()
 )]
 pub(crate) struct S3BucketAccessDenied {
-    bucket: String,
+    bucket: AppliedIdentifier,
+}
+
+impl S3BucketAccessDenied {
+    fn for_bucket(identifier: &AppliedIdentifier) -> Self {
+        Self {
+            bucket: identifier.clone(),
+        }
+    }
 }
 
 /// Both listed versions and delete markers must name a version before deletion.
@@ -215,9 +224,7 @@ impl AwsProvider {
                     HeadBucketErrorKind::NotFound => Ok(ReadOutcome::not_found(id.clone())),
                     HeadBucketErrorKind::AccessDenied => Err(LocalReadError::api_error_caused_by(
                         "Access denied for bucket",
-                        S3BucketAccessDenied {
-                            bucket: name.to_string(),
-                        },
+                        S3BucketAccessDenied::for_bucket(identifier),
                     )
                     .for_resource(id.clone())
                     .into()),

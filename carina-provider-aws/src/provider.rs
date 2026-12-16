@@ -39,9 +39,15 @@ use crate::read_model::{AwsReadError, AwsReadErrorKind, LocalReadError, ReadScop
 use crate::{AwsCreateResource, AwsProvider};
 
 #[derive(Debug, thiserror::Error)]
-#[error("{resource_type}")]
+#[error("{resource_type}", resource_type = .id.resource_type.as_str())]
 pub(crate) struct UnknownReadResourceType {
-    resource_type: String,
+    id: ResourceId,
+}
+
+impl UnknownReadResourceType {
+    fn for_resource(id: &ResourceId) -> Self {
+        Self { id: id.clone() }
+    }
 }
 
 pub(crate) const POLL_AFTER_SECS: u32 = 5;
@@ -1430,9 +1436,7 @@ impl AwsProvider {
             "sqs.Queue" => self.read_sqs_queue(id, identifier).await,
             _ => Err(LocalReadError::internal_caused_by(
                 "Unknown resource type",
-                UnknownReadResourceType {
-                    resource_type: id.resource_type.clone(),
-                },
+                UnknownReadResourceType::for_resource(id),
             )
             .for_resource(id.clone())
             .into()),

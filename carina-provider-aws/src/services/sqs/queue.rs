@@ -736,9 +736,17 @@ fn json_to_redrive_allow_policy(json: &serde_json::Value) -> Result<Value, SqsRe
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("{queue_url}")]
+#[error("{queue_url}", queue_url = .queue_url.as_str())]
 pub(crate) struct InvalidSqsQueueUrl {
-    queue_url: String,
+    queue_url: AppliedIdentifier,
+}
+
+impl InvalidSqsQueueUrl {
+    fn for_queue(identifier: &AppliedIdentifier) -> Self {
+        Self {
+            queue_url: identifier.clone(),
+        }
+    }
 }
 
 impl AwsProvider {
@@ -788,9 +796,7 @@ impl AwsProvider {
             .ok_or_else(|| {
                 LocalReadError::internal_caused_by(
                     "invalid SQS queue URL identifier",
-                    InvalidSqsQueueUrl {
-                        queue_url: queue_url.to_string(),
-                    },
+                    InvalidSqsQueueUrl::for_queue(identifier),
                 )
                 .for_resource(id.clone())
             })?;
@@ -1744,10 +1750,8 @@ mod tests {
                 .downcast_ref::<IamPolicyDecodeError>()
                 .expect("typed policy decode error");
             assert!(
-                policy_decode.matches_for_test::<IamPolicyDecodeError>(|error| matches!(
-                    error,
-                    IamPolicyDecodeError::Json(_)
-                ))
+                policy_decode
+                    .matches_for_test::<IamPolicyDecodeError>(IamPolicyDecodeError::is_json)
             );
             assert!(policy_decode.source().unwrap().is::<serde_json::Error>());
         }
