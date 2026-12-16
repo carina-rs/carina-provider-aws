@@ -11,10 +11,10 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketAclReadModel;
 use crate::send_models_generated::{S3BucketAclCreateInput, S3BucketAclUpdateInput};
-use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
+use crate::services::s3::bucket::is_s3_not_configured_error;
 
 /// AWS group URIs used to identify canned-ACL grant patterns.
 const URI_ALL_USERS: &str = "http://acs.amazonaws.com/groups/global/AllUsers";
@@ -119,13 +119,21 @@ impl AwsProvider {
     /// succeeds and the differ proposes an update to the desired canned ACL.
     pub(crate) async fn read_s3_bucket_acl(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
         let applied_identifier = identifier;
-        let bucket = identifier.as_str();
 
-        let result = self.s3_client.get_bucket_acl().bucket(bucket).send().await;
+        let result = scope
+            .send(
+                "Failed to get bucket ACL",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| self.s3_client.get_bucket_acl().bucket(identifier.as_str()),
+            )
+            .await;
 
         match result {
             Ok(output) => {
@@ -137,7 +145,7 @@ impl AwsProvider {
                 };
                 found_managed_read(id, applied_identifier, model)
             }
-            Err(e) => Err(s3_read_error(id, "Failed to get bucket ACL", e)),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -200,7 +208,9 @@ impl AwsProvider {
                 api_error_with_meta("Failed to put bucket ACL", e).for_resource(id.clone())
             })?;
 
-        Ok(self.read_s3_bucket_acl(id, applied_identifier).await)
+        Ok(self
+            .read_s3_bucket_acl(&ReadScope::new(id, applied_identifier))
+            .await)
     }
 
     /// "Delete" an S3 BucketAcl by resetting it to "private" — there is no

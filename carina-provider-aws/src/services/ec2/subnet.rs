@@ -18,7 +18,7 @@ use crate::helpers::{
 #[cfg(test)]
 use crate::helpers::{optional_bool_attr, optional_int_attr};
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2SubnetReadModelSupplement;
 use crate::send_models_generated::{Ec2SubnetCreateInput, Ec2SubnetUpdateInput};
 use carina_aws_types::sdk::ec2::types::{AttributeBooleanValue, HostnameType};
@@ -233,23 +233,22 @@ impl AwsProvider {
     ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let filter = Filter::builder()
-            .name("subnet-id")
-            .values(identifier)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_subnets()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe subnets", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe subnets",
+                AbsentWhen::never(),
+                |identifier| {
+                    let filter = Filter::builder()
+                        .name("subnet-id")
+                        .values(identifier.as_str())
+                        .build();
+                    self.ec2_client.describe_subnets().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(subnet) = result.subnets().first() {
             let fields = Self::extract_ec2_subnet_attributes(subnet);

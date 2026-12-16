@@ -18,26 +18,33 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, enum_attr_error, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, LocalReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketLifecycleConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketLifecycleConfigurationCreateInput, S3BucketLifecycleConfigurationUpdateInput,
 };
-use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
+use crate::services::s3::bucket::is_s3_not_configured_error;
 
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_lifecycle_configuration(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
-        let bucket = identifier.as_str();
+        let id = scope.id();
+        let identifier = scope.identifier();
 
-        let result = self
-            .s3_client
-            .get_bucket_lifecycle_configuration()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get bucket lifecycle configuration",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_bucket_lifecycle_configuration()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -46,7 +53,7 @@ impl AwsProvider {
                     .rules()
                     .iter()
                     .map(|rule| rule_to_value(id, rule))
-                    .collect::<ProviderResult<Vec<_>>>()?;
+                    .collect::<Result<Vec<_>, LocalReadError>>()?;
                 found_managed_read(
                     id,
                     identifier,
@@ -57,14 +64,10 @@ impl AwsProvider {
                 )
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchLifecycleConfiguration") {
+                if is_s3_not_configured_error(e.sdk_error(), "NoSuchLifecycleConfiguration") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(s3_read_error(
-                    id,
-                    "Failed to get bucket lifecycle configuration",
-                    e,
-                ))
+                Err(e.into())
             }
         }
     }
@@ -164,7 +167,7 @@ impl AwsProvider {
             })?;
 
         Ok(self
-            .read_s3_bucket_lifecycle_configuration(id, applied_identifier)
+            .read_s3_bucket_lifecycle_configuration(&ReadScope::new(id, applied_identifier))
             .await)
     }
 
@@ -431,12 +434,16 @@ fn parse_lifecycle_date(id: &ResourceId, field: &str, value: &str) -> ProviderRe
     })
 }
 
-fn lifecycle_date_value(id: &ResourceId, field: &str, value: &DateTime) -> ProviderResult<Value> {
+fn lifecycle_date_value(
+    id: &ResourceId,
+    field: &str,
+    value: &DateTime,
+) -> Result<Value, LocalReadError> {
     value
         .fmt(Format::DateTime)
         .map(|value| Value::Concrete(ConcreteValue::String(value.into())))
         .map_err(|error| {
-            ProviderError::api_error(format!("failed to format {field} returned by S3: {error}"))
+            LocalReadError::api_error(format!("failed to format {field} returned by S3: {error}"))
                 .for_resource(id.clone())
         })
 }
@@ -531,7 +538,7 @@ fn build_abort_multipart(
     Ok(builder.build())
 }
 
-fn rule_to_value(id: &ResourceId, rule: &LifecycleRule) -> ProviderResult<Value> {
+fn rule_to_value(id: &ResourceId, rule: &LifecycleRule) -> Result<Value, LocalReadError> {
     let mut map = IndexMap::new();
     if let Some(s) = rule.id() {
         map.insert(
@@ -577,7 +584,7 @@ fn rule_to_value(id: &ResourceId, rule: &LifecycleRule) -> ProviderResult<Value>
         .transitions()
         .iter()
         .map(|transition| transition_to_value(id, transition))
-        .collect::<ProviderResult<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, LocalReadError>>()?;
     map.insert(
         "transitions".to_string(),
         Value::Concrete(ConcreteValue::List(transitions)),
@@ -697,7 +704,7 @@ fn filter_to_value(filter: &LifecycleRuleFilter) -> Value {
     Value::Concrete(ConcreteValue::Map(m))
 }
 
-fn transition_to_value(id: &ResourceId, t: &Transition) -> ProviderResult<Value> {
+fn transition_to_value(id: &ResourceId, t: &Transition) -> Result<Value, LocalReadError> {
     let mut m = IndexMap::new();
     if let Some(d) = t.days() {
         m.insert(

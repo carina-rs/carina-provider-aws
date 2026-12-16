@@ -17,7 +17,7 @@ use crate::helpers::{
     retry_aws_operation_with_token,
 };
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2NatGatewayReadModelSupplement;
 use crate::send_models_generated::{Ec2NatGatewayCreateInput, Ec2NatGatewayUpdateInput};
 
@@ -212,28 +212,27 @@ impl AwsProvider {
     ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
         // Measured with account carina-test-009 in ap-northeast-1 on
         // 2026-10-24: `aws ec2 describe-nat-gateways --filters
         // Name=nat-gateway-id,Values=<well-formed-unknown>` returned an empty
         // list. Use the filter form so an absent gateway is an ordinary
         // ReadOutcome::NotFound rather than a service error.
-        let filter = Filter::builder()
-            .name("nat-gateway-id")
-            .values(identifier)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_nat_gateways()
-            .filter(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe NAT gateways", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe NAT gateways",
+                AbsentWhen::never(),
+                |identifier| {
+                    let filter = Filter::builder()
+                        .name("nat-gateway-id")
+                        .values(identifier.as_str())
+                        .build();
+                    self.ec2_client.describe_nat_gateways().filter(filter)
+                },
+            )
+            .await?;
 
         if let Some(ngw) = result.nat_gateways().first() {
             // Skip deleted NAT gateways

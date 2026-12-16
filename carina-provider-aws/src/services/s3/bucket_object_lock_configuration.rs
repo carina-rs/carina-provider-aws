@@ -22,28 +22,35 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::enum_attr_error;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, LocalReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketObjectLockConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketObjectLockConfigurationCreateInput, S3BucketObjectLockConfigurationUpdateInput,
 };
-use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
+use crate::services::s3::bucket::is_s3_not_configured_error;
 use crate::services::s3::{InvalidBucketStateReason, classify_invalid_bucket_state};
 
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_object_lock_configuration(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
         let applied_identifier = identifier;
-        let bucket = identifier.as_str();
 
-        let result = self
-            .s3_client
-            .get_object_lock_configuration()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get bucket Object Lock configuration",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_object_lock_configuration()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -65,15 +72,14 @@ impl AwsProvider {
                 found_managed_read(id, applied_identifier, model)
             }
             Err(error)
-                if is_s3_not_configured_error(&error, "ObjectLockConfigurationNotFoundError") =>
+                if is_s3_not_configured_error(
+                    error.sdk_error(),
+                    "ObjectLockConfigurationNotFoundError",
+                ) =>
             {
                 Ok(ReadOutcome::not_found(id.clone()))
             }
-            Err(error) => Err(s3_read_error(
-                id,
-                "Failed to get bucket Object Lock configuration",
-                error,
-            )),
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -238,7 +244,7 @@ impl AwsProvider {
         // Measured in us-east-1 on 2026-08-14, with no-op and changed update
         // directions checked. Always read back the authoritative result.
         Ok(self
-            .read_s3_bucket_object_lock_configuration(id, applied_identifier)
+            .read_s3_bucket_object_lock_configuration(&ReadScope::new(id, applied_identifier))
             .await)
     }
 
@@ -426,7 +432,7 @@ fn optional_i32(
     })
 }
 
-fn rule_to_value(id: &ResourceId, rule: &ObjectLockRule) -> ProviderResult<Value> {
+fn rule_to_value(id: &ResourceId, rule: &ObjectLockRule) -> Result<Value, LocalReadError> {
     let mut rule_value = IndexMap::new();
     if let Some(default_retention) = rule.default_retention() {
         rule_value.insert(
@@ -440,9 +446,9 @@ fn rule_to_value(id: &ResourceId, rule: &ObjectLockRule) -> ProviderResult<Value
 fn default_retention_to_value(
     id: &ResourceId,
     retention: &DefaultRetention,
-) -> ProviderResult<Value> {
+) -> Result<Value, LocalReadError> {
     let mode = retention.mode().ok_or_else(|| {
-        ProviderError::internal("S3 returned Object Lock default retention without mode")
+        LocalReadError::internal("S3 returned Object Lock default retention without mode")
             .for_resource(id.clone())
     })?;
     let mut retention_value = IndexMap::new();
@@ -463,13 +469,13 @@ fn default_retention_to_value(
             );
         }
         (Some(_), Some(_)) => {
-            return Err(ProviderError::internal(
+            return Err(LocalReadError::internal(
                 "S3 returned Object Lock default retention with both days and years",
             )
             .for_resource(id.clone()));
         }
         (None, None) => {
-            return Err(ProviderError::internal(
+            return Err(LocalReadError::internal(
                 "S3 returned Object Lock default retention without days or years",
             )
             .for_resource(id.clone()));
@@ -588,7 +594,8 @@ mod tests {
             .build();
 
         let error = default_retention_to_value(&object_lock_id(), &retention)
-            .expect_err("an SDK value with both periods must be rejected");
+            .expect_err("an SDK value with both periods must be rejected")
+            .into_provider_error();
 
         assert!(matches!(&error, ProviderError::Internal(_)));
         let error =
@@ -606,7 +613,8 @@ mod tests {
             .build();
 
         let error = default_retention_to_value(&object_lock_id(), &retention)
-            .expect_err("an SDK value without a period must be rejected");
+            .expect_err("an SDK value without a period must be rejected")
+            .into_provider_error();
 
         assert!(matches!(&error, ProviderError::Internal(_)));
         let error =

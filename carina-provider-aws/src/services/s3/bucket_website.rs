@@ -14,26 +14,33 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, enum_attr_error, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketWebsiteConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketWebsiteConfigurationCreateInput, S3BucketWebsiteConfigurationUpdateInput,
 };
-use crate::services::s3::bucket::{is_s3_not_configured_error, s3_read_error};
+use crate::services::s3::bucket::is_s3_not_configured_error;
 
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_website_configuration(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
-        let bucket = identifier.as_str();
+        let id = scope.id();
+        let identifier = scope.identifier();
 
-        let result = self
-            .s3_client
-            .get_bucket_website()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get bucket website configuration",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_bucket_website()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -80,14 +87,10 @@ impl AwsProvider {
                 )
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchWebsiteConfiguration") {
+                if is_s3_not_configured_error(e.sdk_error(), "NoSuchWebsiteConfiguration") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(s3_read_error(
-                    id,
-                    "Failed to get bucket website configuration",
-                    e,
-                ))
+                Err(e.into())
             }
         }
     }
@@ -193,7 +196,7 @@ impl AwsProvider {
             })?;
 
         Ok(self
-            .read_s3_bucket_website_configuration(id, applied_identifier)
+            .read_s3_bucket_website_configuration(&ReadScope::new(id, applied_identifier))
             .await)
     }
 

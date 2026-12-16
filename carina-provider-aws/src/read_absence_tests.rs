@@ -3,7 +3,7 @@
 use carina_core::provider::{AppliedIdentifier, ReadOutcome};
 use carina_core::resource::{ConcreteValue, ResourceId, Value};
 
-use crate::read_model::AwsReadError;
+use crate::read_model::AwsReadErrorKind;
 use crate::test_http::{Response, provider_with_responses, provider_with_routes};
 
 const CERTIFICATE_ARN: &str =
@@ -35,7 +35,7 @@ async fn assert_error_read(
         );
     } else {
         assert!(
-            matches!(result, Err(AwsReadError::Provider(_))),
+            matches!(&result, Err(error) if matches!(error.kind(), AwsReadErrorKind::Provider(_))),
             "{resource_type}: {result:?}"
         );
     }
@@ -223,10 +223,11 @@ async fn security_group_rule_probes_preserve_the_relevant_error() {
                 )
                 .await;
             connector.assert_finished();
-            let Err(AwsReadError::Provider(error)) = result else {
+            let Err(error) = result else {
                 panic!("{resource_type}: must preserve the batch or probe error: {result:?}");
             };
-            let wire = error.into_host_for_test().to_wire();
+            assert!(matches!(error.kind(), AwsReadErrorKind::Provider(_)));
+            let wire = error.into_provider_error().into_host_for_test().to_wire();
             assert_eq!(wire.message, "Failed to describe security group rules");
             assert_eq!(wire.operation.as_deref(), Some("ec2.DescribeSecurityGroupRules"));
             if status == 200 {

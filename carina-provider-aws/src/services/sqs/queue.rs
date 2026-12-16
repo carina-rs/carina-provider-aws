@@ -21,11 +21,13 @@ use carina_core::resource::{
 use carina_core::schema::CompiledResourceSchema;
 use carina_plugin_sdk::{DesiredInputs, DesiredScalar, DesiredValue, NativeDesiredNormalization};
 
+use carina_aws_types::sdk::sqs::operation::list_queue_tags::ListQueueTagsError;
+
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
 use crate::read_model::{
-    AwsReadError, IncompleteRead, classify_own_read_error, found_managed_read,
+    AbsentWhen, AwsReadError, IncompleteRead, LocalReadError, ReadScope, found_managed_read,
 };
 use crate::read_models_generated::SqsQueueReadModel;
 use crate::send_models_generated::{SqsQueueCreateInput, SqsQueueUpdateInput};
@@ -311,7 +313,7 @@ enum SqsRedriveShapeError {
 
 #[derive(Debug, thiserror::Error)]
 #[error("failed to decode SQS queue attribute {attribute}", attribute = .attribute.as_str())]
-struct SqsAttributeDecodeError {
+pub(crate) struct SqsAttributeDecodeError {
     attribute: QueueAttributeName,
     #[source]
     source: SqsAttributeValueError,
@@ -322,14 +324,14 @@ fn queue_attribute(
     attributes: Option<&HashMap<QueueAttributeName, String>>,
     key: &QueueAttributeName,
     kind: AttrKind,
-) -> ProviderResult<Option<Value>> {
+) -> Result<Option<Value>, LocalReadError> {
     attributes
         .and_then(|attributes| attributes.get(key))
         .map(|raw| unpack_attr(raw, kind))
         .transpose()
         .map(Option::flatten)
         .map_err(|source| {
-            ProviderError::api_error_caused_by(
+            LocalReadError::api_error_caused_by(
                 "Failed to decode SQS queue attribute",
                 SqsAttributeDecodeError {
                     attribute: key.clone(),
@@ -740,6 +742,7 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
         let queue_url = identifier.as_str();
 
@@ -748,24 +751,27 @@ impl AwsProvider {
         // FIFO-only attribute names like `DeduplicationScope`).
         let attr_names: Vec<QueueAttributeName> = vec![QueueAttributeName::All];
 
-        let result = match self
-            .sqs_client
-            .get_queue_attributes()
-            .queue_url(queue_url)
-            .set_attribute_names(Some(attr_names))
-            .send()
+        let result = match scope
+            .send(
+                "Failed to get queue attributes",
+                AbsentWhen::never(),
+                |identifier| {
+                    self.sqs_client
+                        .get_queue_attributes()
+                        .queue_url(identifier.as_str())
+                        .set_attribute_names(Some(attr_names))
+                },
+            )
             .await
         {
             Ok(out) => out,
             Err(err) => {
-                if let Some(svc_err) = err.as_service_error()
+                if let Some(svc_err) = err.sdk_error().as_service_error()
                     && svc_err.is_queue_does_not_exist()
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                return Err(api_error_with_meta("Failed to get queue attributes", err)
-                    .for_resource(id.clone())
-                    .into());
+                return Err(err.into());
             }
         };
 
@@ -774,31 +780,28 @@ impl AwsProvider {
             .next()
             .filter(|name| !name.is_empty())
             .ok_or_else(|| {
-                ProviderError::internal(format!("invalid SQS queue URL identifier: {queue_url}"))
+                LocalReadError::internal(format!("invalid SQS queue URL identifier: {queue_url}"))
                     .for_resource(id.clone())
             })?;
         let attributes = result.attributes();
 
         // Tags come from a separate API. Empty tags are canonical state; a
         // failed side read must not erase configured tags.
-        let tags_output = self
-            .sqs_client
-            .list_queue_tags()
-            .queue_url(queue_url)
-            .send()
-            .await
-            .map_err(|error| {
-                // QueueDoesNotExist is from the SQS Smithy model.
-                // Measured ap-northeast-1, 2026-12-15: ListQueueTags for a missing
-                // queue in the caller's account returns AWS.SimpleQueueService.NonExistentQueue.
-                // The SDK's JSON 1.0 deserializer maps that code to QueueDoesNotExist.
-                classify_own_read_error(
-                    id,
-                    "ListQueueTags failed; ensure sqs:ListQueueTags is allowed",
-                    error,
-                    |error| error.is_queue_does_not_exist(),
-                )
-            })?;
+        // QueueDoesNotExist is from the SQS Smithy model.
+        // Measured ap-northeast-1, 2026-12-15: ListQueueTags for a missing
+        // queue in the caller's account returns AWS.SimpleQueueService.NonExistentQueue.
+        // The SDK's JSON 1.0 deserializer maps that code to QueueDoesNotExist.
+        let tags_output = scope
+            .send(
+                "ListQueueTags failed; ensure sqs:ListQueueTags is allowed",
+                AbsentWhen::service(ListQueueTagsError::is_queue_does_not_exist),
+                |identifier| {
+                    self.sqs_client
+                        .list_queue_tags()
+                        .queue_url(identifier.as_str())
+                },
+            )
+            .await?;
         let mut tags = IndexMap::new();
         if let Some(returned_tags) = tags_output.tags() {
             for (key, value) in returned_tags {
@@ -1445,7 +1448,8 @@ mod tests {
         let id = queue_resource().id;
         let attributes = HashMap::from([(key.clone(), raw.to_string())]);
         let error = queue_attribute(&id, Some(&attributes), &key, kind)
-            .expect_err("a malformed attribute must fail the read");
+            .expect_err("a malformed attribute must fail the read")
+            .into_provider_error();
         assert_eq!(error.kind(), ProviderErrorKind::ApiError);
         let decode = error
             .detail()
@@ -1692,7 +1696,8 @@ mod tests {
                 &QueueAttributeName::Policy,
                 AttrKind::IamPolicy,
             )
-            .expect_err("an invalid policy must fail the read");
+            .expect_err("an invalid policy must fail the read")
+            .into_provider_error();
             let error =
                 carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(error);
             assert_eq!(

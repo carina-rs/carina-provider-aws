@@ -1,6 +1,6 @@
 use crate::helpers::AttributeChange;
+use carina_core::provider::ProviderResult;
 use carina_core::provider::{AppliedIdentifier, ReadOutcome};
-use carina_core::provider::{ProviderError, ProviderResult};
 use carina_core::resource::{
     AbsoluteBindingAddress, ConcreteValue, NoPlaceholder, Resource, ResourceId, SnapshotState,
     Value,
@@ -14,18 +14,22 @@ use crate::helpers::{
     RetryPolicy, build_tag_specification_with_create_token, retry_aws_operation_with_token,
 };
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{
+    AbsentWhen, AwsReadError, LocalReadError, ReadScope, empty_map_value, found_managed_read,
+};
 use crate::read_models_generated::Ec2VpcEndpointReadModelSupplement;
 use crate::send_models_generated::{Ec2VpcEndpointCreateInput, Ec2VpcEndpointUpdateInput};
-use crate::services::ec2::vpc::ec2_read_error;
 use aws_types::request_id::RequestId;
 use carina_aws_types::sdk::ec2::operation::delete_vpc_endpoints::DeleteVpcEndpointsError;
 
-fn decode_endpoint_policy(id: &ResourceId, raw: Option<&str>) -> ProviderResult<Option<Value>> {
+fn decode_endpoint_policy(
+    id: &ResourceId,
+    raw: Option<&str>,
+) -> Result<Option<Value>, LocalReadError> {
     raw.map(crate::services::iam::role::iam_policy_json_to_value)
         .transpose()
         .map_err(|error| {
-            ProviderError::api_error_caused_by("Failed to decode endpoint policy", error)
+            LocalReadError::api_error_caused_by("Failed to decode endpoint policy", error)
                 .for_resource(id.clone())
         })
 }
@@ -37,16 +41,23 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let result = self
-            .ec2_client
-            .describe_vpc_endpoints()
-            .vpc_endpoint_ids(identifier)
-            .send()
-            .await
-            .map_err(|e| ec2_read_error(id, "Failed to describe VPC endpoints", e))?;
+        // This missing-identifier code is unmodeled in the EC2 Smithy model.
+        // Measured ap-northeast-1, 2026-12-15: DescribeVpcEndpoints for an
+        // unknown identifier returns InvalidVpcEndpointId.NotFound.
+        let result = scope
+            .send(
+                "Failed to describe VPC endpoints",
+                AbsentWhen::code("InvalidVpcEndpointId.NotFound"),
+                |identifier| {
+                    self.ec2_client
+                        .describe_vpc_endpoints()
+                        .vpc_endpoint_ids(identifier.as_str())
+                },
+            )
+            .await?;
 
         if let Some(endpoint) = result.vpc_endpoints().first() {
             // Skip deleted endpoints
@@ -390,7 +401,8 @@ mod tests {
             r#"{"Statement":[{"Condition":{"NumericLessThan":{"example:Limit":-1e999}}}]}"#,
         ] {
             let error = decode_endpoint_policy(&id, Some(raw))
-                .expect_err("a malformed policy must fail the read");
+                .expect_err("a malformed policy must fail the read")
+                .into_provider_error();
             assert_eq!(error.kind(), ProviderErrorKind::ApiError);
             let decode = error
                 .detail()

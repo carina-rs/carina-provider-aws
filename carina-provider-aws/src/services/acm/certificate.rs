@@ -28,6 +28,11 @@ use carina_core::resource::{
 use carina_core::schema::CompiledResourceSchema;
 use carina_plugin_sdk::{DesiredScalar, DesiredValue, DesiredValueMut, DesiredView};
 
+use carina_aws_types::sdk::acm::operation::{
+    describe_certificate::DescribeCertificateError,
+    list_tags_for_certificate::ListTagsForCertificateError,
+};
+
 use crate::AwsProvider;
 use crate::aws_operation::ClientToken;
 use crate::error_helpers::{SendFailure, api_error_with_meta};
@@ -35,7 +40,7 @@ use crate::helpers::{enum_attr_error, send_aws_operation_with_token};
 use crate::provider::CreateCompletion;
 use crate::provider_generated::AcmCertificateReadFields;
 use crate::read_back::{ReadBackKind, ReadBackRequirements};
-use crate::read_model::{AwsReadError, classify_own_read_error, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::{AcmCertificateReadModel, AcmCertificateReadModelSupplement};
 use crate::send_models_generated::{AcmCertificateCreateInput, AcmCertificateUpdateInput};
 
@@ -598,17 +603,26 @@ impl AwsProvider {
         attribute: &str,
         kind: ReadBackKind,
     ) -> CreateCompletion {
+        let scope = ReadScope::new(id, &identifier);
         fallback.insert(
             "certificate_arn".to_string(),
             Value::Concrete(ConcreteValue::String(
                 identifier.as_str().to_string().into(),
             )),
         );
-        let output = self
-            .acm_client
-            .describe_certificate()
-            .certificate_arn(identifier.as_str())
-            .send()
+        // ResourceNotFoundException is from the ACM Smithy model.
+        // Measured ap-northeast-1, 2026-12-15: DescribeCertificate and
+        // ListTagsForCertificate for an unknown ARN return ResourceNotFoundException.
+        let output = scope
+            .send(
+                "DescribeCertificate failed",
+                AbsentWhen::service(DescribeCertificateError::is_resource_not_found_exception),
+                |identifier| {
+                    self.acm_client
+                        .describe_certificate()
+                        .certificate_arn(identifier.as_str())
+                },
+            )
             .await;
         let output = match output {
             Ok(output) => output,
@@ -617,12 +631,7 @@ impl AwsProvider {
                     id,
                     identifier,
                     fallback,
-                    Err(classify_own_read_error(
-                        id,
-                        "DescribeCertificate failed",
-                        error,
-                        |error| error.is_resource_not_found_exception(),
-                    )),
+                    Err(error.into()),
                     requirements,
                 );
             }
@@ -676,22 +685,22 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let arn = identifier.as_str();
-        let output = self
-            .acm_client
-            .describe_certificate()
-            .certificate_arn(arn)
-            .send()
-            .await
-            .map_err(|e| {
-                // ResourceNotFoundException is from the ACM Smithy model.
-                // Measured ap-northeast-1, 2026-12-15: DescribeCertificate and
-                // ListTagsForCertificate for an unknown ARN return ResourceNotFoundException.
-                classify_own_read_error(id, "DescribeCertificate failed", e, |error| {
-                    error.is_resource_not_found_exception()
-                })
-            })?;
+        // ResourceNotFoundException is from the ACM Smithy model.
+        // Measured ap-northeast-1, 2026-12-15: DescribeCertificate and
+        // ListTagsForCertificate for an unknown ARN return ResourceNotFoundException.
+        let output = scope
+            .send(
+                "DescribeCertificate failed",
+                AbsentWhen::service(DescribeCertificateError::is_resource_not_found_exception),
+                |identifier| {
+                    self.acm_client
+                        .describe_certificate()
+                        .certificate_arn(identifier.as_str())
+                },
+            )
+            .await?;
         self.read_acm_certificate_from_detail(id, applied_identifier, output.certificate())
             .await
     }
@@ -708,25 +717,28 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         cert: Option<&carina_aws_types::sdk::acm::types::CertificateDetail>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let Some(cert) = cert else {
             return Ok(ReadOutcome::not_found(id.clone()));
         };
-        let arn = identifier.as_str();
 
         let fields = certificate_detail_read_fields(cert);
 
         // Tags are fetched separately via `ListTagsForCertificate`.
-        let tag_output = self
-            .acm_client
-            .list_tags_for_certificate()
-            .certificate_arn(arn)
-            .send()
-            .await
-            .map_err(|e| {
-                classify_own_read_error(id, "ListTagsForCertificate failed", e, |error| {
-                    error.is_resource_not_found_exception()
-                })
-            })?;
+        // ResourceNotFoundException is from the ACM Smithy model.
+        // Measured ap-northeast-1, 2026-12-15: DescribeCertificate and
+        // ListTagsForCertificate for an unknown ARN return ResourceNotFoundException.
+        let tag_output = scope
+            .send(
+                "ListTagsForCertificate failed",
+                AbsentWhen::service(ListTagsForCertificateError::is_resource_not_found_exception),
+                |identifier| {
+                    self.acm_client
+                        .list_tags_for_certificate()
+                        .certificate_arn(identifier.as_str())
+                },
+            )
+            .await?;
         let mut tag_map = IndexMap::new();
         for tag in tag_output.tags() {
             let value = tag.value().unwrap_or("").to_string();

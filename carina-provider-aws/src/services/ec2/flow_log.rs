@@ -22,7 +22,9 @@ use crate::helpers::{
     build_tag_specification_with_create_token, enum_attr_error, send_aws_operation_with_token,
 };
 use crate::provider::{AwsCreateAttempt, Ec2TaggedResourceKind, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read, require_read_value};
+use crate::read_model::{
+    AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read, require_read_value,
+};
 use crate::read_models_generated::Ec2FlowLogReadModelSupplement;
 use crate::send_models_generated::{Ec2FlowLogCreateInput, Ec2FlowLogUpdateInput};
 
@@ -282,12 +284,8 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let flow_log_ids = identifier
-            .as_str()
-            .split(',')
-            .map(str::to_string)
-            .collect::<Vec<_>>();
 
         // Measured with account carina-test-009 in ap-northeast-1 on
         // 2026-10-24: both
@@ -295,15 +293,17 @@ impl AwsProvider {
         // `aws ec2 describe-flow-logs --filters Name=flow-log-id,Values=<unknown>`
         // returned `{"FlowLogs": []}`. An empty response is therefore the
         // service's not-found signal for this read.
-        let result = self
-            .ec2_client
-            .describe_flow_logs()
-            .set_flow_log_ids(Some(flow_log_ids))
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe flow logs", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe flow logs",
+                AbsentWhen::never(),
+                |identifier| {
+                    self.ec2_client.describe_flow_logs().set_flow_log_ids(Some(
+                        identifier.as_str().split(',').map(str::to_string).collect(),
+                    ))
+                },
+            )
+            .await?;
 
         if let Some(fl) = result.flow_logs().first() {
             let fields = Self::extract_ec2_flow_log_attributes(fl);

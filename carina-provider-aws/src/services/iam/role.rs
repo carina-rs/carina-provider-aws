@@ -12,21 +12,21 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, LocalReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::IamRoleReadModelSupplement;
 use crate::send_models_generated::{IamRoleCreateInput, IamRoleUpdateInput};
 
 fn decode_assume_role_policy_document(
     id: &ResourceId,
     raw: Option<&str>,
-) -> ProviderResult<Option<Value>> {
+) -> Result<Option<Value>, LocalReadError> {
     raw.map(|raw| {
         let decoded = urlencoding::decode(raw).map_err(IamPolicyDecodeError::UrlDecode)?;
         iam_policy_json_to_value(&decoded)
     })
     .transpose()
     .map_err(|error| {
-        ProviderError::api_error_caused_by("Failed to decode assume role policy document", error)
+        LocalReadError::api_error_caused_by("Failed to decode assume role policy document", error)
             .for_resource(id.clone())
     })
 }
@@ -38,14 +38,15 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let result = self
-            .iam_client
-            .get_role()
-            .role_name(identifier)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get IAM role",
+                AbsentWhen::never(),
+                |identifier| self.iam_client.get_role().role_name(identifier.as_str()),
+            )
             .await;
 
         match result {
@@ -77,14 +78,12 @@ impl AwsProvider {
             }
             Err(e) => {
                 // Check if it's a NoSuchEntity error
-                if let Some(service_err) = e.as_service_error()
+                if let Some(service_err) = e.sdk_error().as_service_error()
                     && service_err.is_no_such_entity_exception()
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get IAM role", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(e.into())
             }
         }
     }
@@ -812,7 +811,8 @@ mod tests {
         let id = ResourceId::with_provider_identity("aws", "iam.Role", "test", None);
         for raw in ["%FF", r#"{"Version":"%FF","Statement":[]}"#] {
             let error = decode_assume_role_policy_document(&id, Some(raw))
-                .expect_err("invalid percent-encoded UTF-8 must fail the read");
+                .expect_err("invalid percent-encoded UTF-8 must fail the read")
+                .into_provider_error();
             assert_eq!(error.kind(), ProviderErrorKind::ApiError);
             let decode = error
                 .detail()
@@ -841,7 +841,8 @@ mod tests {
         ] {
             let encoded = urlencoding::encode(raw);
             let error = decode_assume_role_policy_document(&id, Some(&encoded))
-                .expect_err("a malformed policy must fail the read");
+                .expect_err("a malformed policy must fail the read")
+                .into_provider_error();
             assert_eq!(error.kind(), ProviderErrorKind::ApiError);
             let decode = error
                 .detail()

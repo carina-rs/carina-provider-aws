@@ -16,10 +16,9 @@ use crate::helpers::{
     optional_int_struct_field, optional_string_list_struct_field,
 };
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2TransitGatewayReadModelSupplement;
 use crate::send_models_generated::{Ec2TransitGatewayCreateInput, Ec2TransitGatewayUpdateInput};
-use crate::services::ec2::vpc::ec2_read_error;
 
 fn transit_gateway_create_poll_state(state: Option<&TransitGatewayState>) -> CreatePoll<()> {
     match state {
@@ -150,20 +149,25 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
         // Measured with account carina-test-009 in ap-northeast-1 on
         // 2026-10-24: `aws ec2 describe-transit-gateways
         // --transit-gateway-ids <unknown>` returned
-        // InvalidTransitGatewayID.NotFound.
-        let result = self
-            .ec2_client
-            .describe_transit_gateways()
-            .transit_gateway_ids(identifier)
-            .send()
-            .await
-            .map_err(|e| ec2_read_error(id, "Failed to describe transit gateways", e))?;
+        // InvalidTransitGatewayID.NotFound. The same code was measured in
+        // ap-northeast-1 on 2026-12-15 and is unmodeled in the EC2 Smithy model.
+        let result = scope
+            .send(
+                "Failed to describe transit gateways",
+                AbsentWhen::code("InvalidTransitGatewayID.NotFound"),
+                |identifier| {
+                    self.ec2_client
+                        .describe_transit_gateways()
+                        .transit_gateway_ids(identifier.as_str())
+                },
+            )
+            .await?;
 
         if let Some(tgw) = result.transit_gateways().first() {
             // Skip deleted transit gateways

@@ -5,10 +5,9 @@ use crate::AwsProvider;
 use crate::error_helpers::{IntoSendFailure, api_error_with_meta};
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketVersioningReadModel;
 use crate::send_models_generated::{S3BucketVersioningCreateInput, S3BucketVersioningUpdateInput};
-use crate::services::s3::bucket::s3_read_error;
 use crate::services::s3::{InvalidBucketStateReason, classify_invalid_bucket_state};
 use carina_aws_types::sdk::s3::error::ProvideErrorMetadata;
 use carina_aws_types::sdk::s3::operation::put_bucket_versioning::PutBucketVersioningError;
@@ -29,17 +28,24 @@ impl AwsProvider {
     /// destroyed-then-redeclared resource gets a clean re-create.
     pub(crate) async fn read_s3_bucket_versioning(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
         let applied_identifier = identifier;
-        let bucket = identifier.as_str();
 
-        let result = self
-            .s3_client
-            .get_bucket_versioning()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get bucket versioning",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_bucket_versioning()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -55,7 +61,7 @@ impl AwsProvider {
                 };
                 found_managed_read(id, applied_identifier, model)
             }
-            Err(e) => Err(s3_read_error(id, "Failed to get bucket versioning", e)),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -122,7 +128,9 @@ impl AwsProvider {
                 api_error_with_meta("Failed to put bucket versioning", e).for_resource(id.clone())
             })?;
 
-        Ok(self.read_s3_bucket_versioning(id, applied_identifier).await)
+        Ok(self
+            .read_s3_bucket_versioning(&ReadScope::new(id, applied_identifier))
+            .await)
     }
 
     /// "Delete" an S3 BucketVersioning by suspending it.

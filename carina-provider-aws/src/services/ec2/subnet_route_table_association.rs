@@ -5,7 +5,7 @@ use carina_core::resource::{AbsoluteBindingAddress, NoPlaceholder, Resource, Res
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::Ec2SubnetRouteTableAssociationReadModelSupplement;
 use crate::send_models_generated::{
     Ec2SubnetRouteTableAssociationCreateInput, Ec2SubnetRouteTableAssociationUpdateInput,
@@ -18,6 +18,7 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
 
@@ -29,20 +30,19 @@ impl AwsProvider {
         // Describe route tables filtered by association ID
         use carina_aws_types::sdk::ec2::types::Filter;
 
-        let filter = Filter::builder()
-            .name("association.route-table-association-id")
-            .values(association_id)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_route_tables()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe route tables", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe route tables",
+                AbsentWhen::never(),
+                |identifier| {
+                    let filter = Filter::builder()
+                        .name("association.route-table-association-id")
+                        .values(identifier.as_str().split('|').next().unwrap_or_default())
+                        .build();
+                    self.ec2_client.describe_route_tables().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(rt) = result.route_tables().first() {
             // Find the association matching the association_id

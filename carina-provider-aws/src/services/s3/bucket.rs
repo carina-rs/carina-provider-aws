@@ -18,7 +18,7 @@ use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::AwsCreateAttempt;
 use crate::read_model::found_data_source_read;
-use crate::read_model::{AwsReadError, classify_own_read_error};
+use crate::read_model::{AbsentWhen, AwsReadError, LocalReadError, ReadScope};
 use crate::read_model::{empty_map_value, found_managed_read};
 use crate::read_models_generated::{S3BucketDataSourceReadModel, S3BucketReadModel};
 use crate::s3_delete::VersionedObjectId;
@@ -144,13 +144,21 @@ impl AwsProvider {
     /// Read an S3 bucket
     pub(crate) async fn read_s3_bucket(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
         let applied_identifier = identifier;
         let name = identifier.as_str();
 
-        match self.s3_client.head_bucket().bucket(name).send().await {
+        match scope
+            .send(
+                "Failed to read bucket",
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| self.s3_client.head_bucket().bucket(identifier.as_str()),
+            )
+            .await
+        {
             Ok(output) => {
                 // `HeadBucketOutput::bucket_region()` exposes the response's
                 // `x-amz-bucket-region`. AWS's vendored Smithy model deprecates
@@ -164,7 +172,7 @@ impl AwsProvider {
                     bucket_regional_domain_name,
                     hosted_zone_id,
                 } = s3_bucket_read_only_outputs(name, &region);
-                let tags = self.read_s3_bucket_tags(id, name).await?;
+                let tags = self.read_s3_bucket_tags(scope).await?;
 
                 let model = S3BucketReadModel {
                     bucket: crate::read_model::applied_identifier_value(identifier),
@@ -187,7 +195,7 @@ impl AwsProvider {
                 // Handle bucket not found
                 use carina_aws_types::sdk::s3::error::SdkError;
 
-                let error_kind = match &err {
+                let error_kind = match err.sdk_error() {
                     SdkError::ServiceError(service_err) => {
                         let status = service_err.raw().status().as_u16();
                         classify_head_bucket_status(status, service_err.err().is_not_found())
@@ -197,16 +205,14 @@ impl AwsProvider {
 
                 match error_kind {
                     HeadBucketErrorKind::NotFound => Ok(ReadOutcome::not_found(id.clone())),
-                    HeadBucketErrorKind::AccessDenied => Err(ProviderError::api_error(format!(
+                    HeadBucketErrorKind::AccessDenied => Err(LocalReadError::api_error(format!(
                         "Access denied for bucket '{}'. This may indicate insufficient IAM \
                          permissions or the bucket is owned by a different AWS account.",
                         name
                     ))
                     .for_resource(id.clone())
                     .into()),
-                    HeadBucketErrorKind::Other => {
-                        Err(s3_read_error(id, "Failed to read bucket", err))
-                    }
+                    HeadBucketErrorKind::Other => Err(err.into()),
                 }
             }
         }
@@ -291,7 +297,9 @@ impl AwsProvider {
         }
 
         // Return state after creation
-        let outcome = self.read_s3_bucket(&resource.id, &identifier).await;
+        let outcome = self
+            .read_s3_bucket(&ReadScope::new(&resource.id, &identifier))
+            .await;
         let completion = self.create_outcome_from_read(
             &resource.id,
             identifier,
@@ -324,7 +332,7 @@ impl AwsProvider {
         self.apply_s3_bucket_tags(&id, bucket_name, tags, from)
             .await?;
 
-        Ok(self.read_s3_bucket(&id, identifier).await)
+        Ok(self.read_s3_bucket(&ReadScope::new(&id, identifier)).await)
     }
 
     /// Delete an S3 bucket, honoring lifecycle.force_delete
@@ -413,16 +421,20 @@ impl AwsProvider {
     }
 
     /// Read S3 bucket tags
-    async fn read_s3_bucket_tags(
-        &self,
-        id: &ResourceId,
-        identifier: &str,
-    ) -> Result<Value, AwsReadError> {
-        match self
-            .s3_client
-            .get_bucket_tagging()
-            .bucket(identifier)
-            .send()
+    async fn read_s3_bucket_tags(&self, scope: &ReadScope<'_>) -> Result<Value, AwsReadError> {
+        match scope
+            .send(
+                "Failed to read bucket tagging",
+                // Seen on S3 (ap-northeast-1, 2026-12): GetBucketTagging returned
+                // 404 NoSuchBucket for a bucket HeadBucket still reported (#738).
+                // Measured ap-northeast-1, 2026-12-15: a missing bucket returns NoSuchBucket.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_bucket_tagging()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await
         {
             Ok(output) => {
@@ -436,8 +448,8 @@ impl AwsProvider {
                 Ok(Value::Concrete(ConcreteValue::Map(tag_map)))
             }
             Err(err) => {
-                if !is_s3_not_configured_error(&err, "NoSuchTagSet") {
-                    return Err(s3_read_error(id, "Failed to read bucket tagging", err));
+                if !is_s3_not_configured_error(err.sdk_error(), "NoSuchTagSet") {
+                    return Err(err.into());
                 }
                 Ok(empty_map_value())
             }
@@ -698,36 +710,6 @@ fn classify_head_bucket_status(status: u16, is_not_found_error: bool) -> HeadBuc
     } else {
         HeadBucketErrorKind::Other
     }
-}
-
-/// Classify a failed S3 read call whose bucket is the resource's own identifier.
-/// `NoSuchBucket` means the resource keyed by this bucket is gone; every other error,
-/// including a sub-configuration being absent, stays a provider error.
-pub(crate) fn s3_read_error<E>(
-    id: &ResourceId,
-    context: &'static str,
-    err: carina_aws_types::sdk::s3::error::SdkError<E>,
-) -> AwsReadError
-where
-    E: std::error::Error
-        + crate::aws_operation::DecidedOperationError
-        + aws_smithy_types::error::metadata::ProvideErrorMetadata
-        + aws_smithy_types::retry::ProvideErrorKind
-        + Send
-        + Sync
-        + 'static,
-{
-    // Seen on S3 (ap-northeast-1, 2026-12): GetBucketTagging returned 404 NoSuchBucket
-    // for a bucket HeadBucket still reported (carina-rs/carina-provider-aws#738).
-    // Measured ap-northeast-1, 2026-12-15: GetBucketTagging, GetPublicAccessBlock,
-    // and GetBucketPolicy return NoSuchBucket for missing buckets.
-    // The other Get* reads routed here (ACL, CORS, encryption, lifecycle, logging,
-    // notification, object lock, ownership controls, replication, versioning, and
-    // website) already mapped NoSuchBucket to not-found at each call site before
-    // #738; they were not re-measured on 2026-12-15.
-    classify_own_read_error(id, context, err, |error| {
-        aws_smithy_types::error::metadata::ProvideErrorMetadata::code(error) == Some("NoSuchBucket")
-    })
 }
 
 /// Check if an S3 SDK error is a "not configured" error that should be silently ignored.

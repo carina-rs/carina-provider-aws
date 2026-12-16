@@ -10,11 +10,13 @@ use carina_core::resource::{
 };
 use carina_core::schema::CompiledResourceSchema;
 
+use carina_aws_types::sdk::organizations::operation::list_tags_for_resource::ListTagsForResourceError;
+
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::CreatePoll;
 use crate::provider::CreateCompletion;
-use crate::read_model::{AwsReadError, classify_own_read_error, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::OrganizationsAccountReadModelSupplement;
 use crate::send_models_generated::{
     OrganizationsAccountCreateInput, OrganizationsAccountUpdateInput,
@@ -51,15 +53,20 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
         // DescribeAccount
-        let account_result = self
-            .organizations_client
-            .describe_account()
-            .account_id(identifier)
-            .send()
+        let account_result = scope
+            .send(
+                "Failed to describe account",
+                AbsentWhen::never(),
+                |identifier| {
+                    self.organizations_client
+                        .describe_account()
+                        .account_id(identifier.as_str())
+                },
+            )
             .await;
 
         match account_result {
@@ -67,23 +74,22 @@ impl AwsProvider {
                 if let Some(account) = response.account() {
                     let fields = Self::extract_organizations_account_attributes(account);
 
-                    let tags_response = self
-                        .organizations_client
-                        .list_tags_for_resource()
-                        .resource_id(identifier)
-                        .send()
-                        .await
-                        .map_err(|error| {
-                            // TargetNotFoundException is from the Organizations
-                            // Smithy model, not measured. ListTagsForResource
-                            // targets the account's own identifier.
-                            classify_own_read_error(
-                                id,
-                                "Failed to list account tags",
-                                error,
-                                |error| error.is_target_not_found_exception(),
-                            )
-                        })?;
+                    // TargetNotFoundException is from the Organizations
+                    // Smithy model, not measured. ListTagsForResource
+                    // targets the account's own identifier.
+                    let tags_response = scope
+                        .send(
+                            "Failed to list account tags",
+                            AbsentWhen::service(
+                                ListTagsForResourceError::is_target_not_found_exception,
+                            ),
+                            |identifier| {
+                                self.organizations_client
+                                    .list_tags_for_resource()
+                                    .resource_id(identifier.as_str())
+                            },
+                        )
+                        .await?;
                     let mut tag_map = IndexMap::new();
                     for tag in tags_response.tags() {
                         tag_map.insert(
@@ -108,17 +114,12 @@ impl AwsProvider {
                 }
             }
             Err(e) => {
-                if let Some(service_err) = e.as_service_error()
+                if let Some(service_err) = e.sdk_error().as_service_error()
                     && service_err.is_account_not_found_exception()
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(classify_own_read_error(
-                    id,
-                    "Failed to describe account",
-                    e,
-                    |_| false,
-                ))
+                Err(e.into())
             }
         }
     }

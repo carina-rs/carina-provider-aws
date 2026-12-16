@@ -10,7 +10,7 @@ use crate::aws_operation::ClientToken;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::build_tag_specification_with_create_token;
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2EipReadModelSupplement;
 use crate::send_models_generated::{Ec2EipCreateInput, Ec2EipUpdateInput};
 
@@ -23,23 +23,22 @@ impl AwsProvider {
     ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let filter = Filter::builder()
-            .name("allocation-id")
-            .values(identifier)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_addresses()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe addresses", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe addresses",
+                AbsentWhen::never(),
+                |identifier| {
+                    let filter = Filter::builder()
+                        .name("allocation-id")
+                        .values(identifier.as_str())
+                        .build();
+                    self.ec2_client.describe_addresses().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(addr) = result.addresses().first() {
             let fields = Self::extract_ec2_eip_attributes(addr);
