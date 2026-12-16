@@ -9,7 +9,7 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::CreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::{
     Ec2SecurityGroupEgressReadModelSupplement, Ec2SecurityGroupIngressReadModelSupplement,
 };
@@ -87,19 +87,64 @@ impl AwsProvider {
         identifier: &AppliedIdentifier,
         is_ingress: bool,
     ) -> Result<ReadOutcome, AwsReadError> {
-        let applied_identifier = identifier;
-        let identifier = identifier.as_str();
+        use carina_aws_types::sdk::ec2::error::ProvideErrorMetadata;
 
-        // Look up by rule IDs (may be comma-separated)
-        let rule_ids: Vec<&str> = identifier.split(',').collect();
-        let mut req = self.ec2_client.describe_security_group_rules();
-        for rule_id in &rule_ids {
-            req = req.security_group_rule_ids(*rule_id);
-        }
-        let result = req.send().await.map_err(|e| {
-            api_error_with_meta("Failed to describe security group rules", e)
-                .for_resource(id.clone())
-        })?;
+        let scope = ReadScope::new(id, identifier);
+        let applied_identifier = identifier;
+        let rule_count = identifier.as_str().split(',').count();
+        let context = "Failed to describe security group rules";
+        // This missing-identifier code is unmodeled in the EC2 Smithy model.
+        // Measured ap-northeast-1, 2026-12-15: DescribeSecurityGroupRules
+        // for an unknown rule returns InvalidSecurityGroupRuleId.NotFound.
+        let result = scope
+            .send_confirmed(
+                context,
+                AbsentWhen::code("InvalidSecurityGroupRuleId.NotFound"),
+                |identifier| {
+                    let mut request = self.ec2_client.describe_security_group_rules();
+                    for rule_id in identifier.as_str().split(',') {
+                        request = request.security_group_rule_ids(rule_id);
+                    }
+                    request
+                },
+                || async {
+                    if rule_count > 1 {
+                        // Measured ap-northeast-1, 2026-12-16: with two rule IDs
+                        // and only one revoked, the batch returns
+                        // InvalidSecurityGroupRuleId.NotFound, while describing
+                        // the remaining ID alone succeeds. Require every ID to
+                        // be absent before classifying the batch failure.
+                        for index in 0..rule_count {
+                            let probe = scope
+                                .send(context, AbsentWhen::never(), |identifier| {
+                                    self.ec2_client
+                                        .describe_security_group_rules()
+                                        .security_group_rule_ids(
+                                            identifier
+                                                .as_str()
+                                                .split(',')
+                                                .nth(index)
+                                                .unwrap_or_default(),
+                                        )
+                                })
+                                .await;
+                            match probe {
+                                Err(failure)
+                                    if failure.sdk_error().as_service_error().is_some_and(
+                                        |error| {
+                                            error.code()
+                                                == Some("InvalidSecurityGroupRuleId.NotFound")
+                                        },
+                                    ) => {}
+                                Err(failure) => return Err(failure),
+                                Ok(_) => return Ok(false),
+                            }
+                        }
+                    }
+                    Ok(true)
+                },
+            )
+            .await?;
         let rules: Vec<_> = result
             .security_group_rules()
             .iter()

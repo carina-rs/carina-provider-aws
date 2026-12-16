@@ -35,8 +35,20 @@ use crate::read_back::{
     NonEmptyAttributeNames, ReadBackCompletion, ReadBackContinuation, ReadBackKind,
     finish_final_read_back, invalid_read_back,
 };
-use crate::read_model::AwsReadError;
+use crate::read_model::{AwsReadError, AwsReadErrorKind, LocalReadError, ReadScope};
 use crate::{AwsCreateResource, AwsProvider};
+
+#[derive(Debug, thiserror::Error)]
+#[error("{resource_type}", resource_type = .id.resource_type.as_str())]
+pub(crate) struct UnknownReadResourceType {
+    id: ResourceId,
+}
+
+impl UnknownReadResourceType {
+    fn for_resource(id: &ResourceId) -> Self {
+        Self { id: id.clone() }
+    }
+}
 
 pub(crate) const POLL_AFTER_SECS: u32 = 5;
 /// Four describe attempts after delays totaling 65 seconds. Each paginated
@@ -1336,46 +1348,49 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
-        match id.resource_type.as_str() {
-            "s3.Bucket" => self.read_s3_bucket(id, identifier).await,
-            "s3.BucketPolicy" => self.read_s3_bucket_policy(id, identifier).await,
-            "s3.BucketPublicAccessBlock" => {
-                self.read_s3_bucket_public_access_block(id, identifier)
-                    .await
+        match self.read_managed_dispatch(id, identifier).await {
+            Err(error) if matches!(error.kind(), AwsReadErrorKind::Absent) => {
+                Ok(ReadOutcome::not_found(id.clone()))
             }
-            "s3.BucketVersioning" => self.read_s3_bucket_versioning(id, identifier).await,
+            Err(error) => Err(error),
+            Ok(outcome) => Ok(outcome),
+        }
+    }
+
+    async fn read_managed_dispatch(
+        &self,
+        id: &ResourceId,
+        identifier: &AppliedIdentifier,
+    ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
+        match id.resource_type.as_str() {
+            "s3.Bucket" => self.read_s3_bucket(&scope).await,
+            "s3.BucketPolicy" => self.read_s3_bucket_policy(&scope).await,
+            "s3.BucketPublicAccessBlock" => self.read_s3_bucket_public_access_block(&scope).await,
+            "s3.BucketVersioning" => self.read_s3_bucket_versioning(&scope).await,
             "s3.BucketObjectLockConfiguration" => {
-                self.read_s3_bucket_object_lock_configuration(id, identifier)
-                    .await
+                self.read_s3_bucket_object_lock_configuration(&scope).await
             }
             "s3.BucketServerSideEncryptionConfiguration" => {
-                self.read_s3_bucket_server_side_encryption_configuration(id, identifier)
+                self.read_s3_bucket_server_side_encryption_configuration(&scope)
                     .await
             }
-            "s3.BucketAcl" => self.read_s3_bucket_acl(id, identifier).await,
-            "s3.BucketOwnershipControls" => {
-                self.read_s3_bucket_ownership_controls(id, identifier).await
-            }
+            "s3.BucketAcl" => self.read_s3_bucket_acl(&scope).await,
+            "s3.BucketOwnershipControls" => self.read_s3_bucket_ownership_controls(&scope).await,
             "s3.BucketReplicationConfiguration" => {
-                self.read_s3_bucket_replication_configuration(id, identifier)
-                    .await
+                self.read_s3_bucket_replication_configuration(&scope).await
             }
             "s3.BucketLifecycleConfiguration" => {
-                self.read_s3_bucket_lifecycle_configuration(id, identifier)
-                    .await
+                self.read_s3_bucket_lifecycle_configuration(&scope).await
             }
             "s3.BucketWebsiteConfiguration" => {
-                self.read_s3_bucket_website_configuration(id, identifier)
-                    .await
+                self.read_s3_bucket_website_configuration(&scope).await
             }
-            "s3.BucketCorsConfiguration" => {
-                self.read_s3_bucket_cors_configuration(id, identifier).await
-            }
+            "s3.BucketCorsConfiguration" => self.read_s3_bucket_cors_configuration(&scope).await,
             "s3.BucketNotificationConfiguration" => {
-                self.read_s3_bucket_notification_configuration(id, identifier)
-                    .await
+                self.read_s3_bucket_notification_configuration(&scope).await
             }
-            "s3.BucketLogging" => self.read_s3_bucket_logging(id, identifier).await,
+            "s3.BucketLogging" => self.read_s3_bucket_logging(&scope).await,
             "ec2.Eip" => self.read_ec2_eip(id, identifier).await,
             "ec2.Vpc" => self.read_ec2_vpc(id, identifier).await,
             "ec2.Subnet" => self.read_ec2_subnet(id, identifier).await,
@@ -1419,10 +1434,10 @@ impl AwsProvider {
             "route53.RecordSet" => self.read_route53_record_set(id, identifier).await,
             "acm.Certificate" => self.read_acm_certificate(id, identifier).await,
             "sqs.Queue" => self.read_sqs_queue(id, identifier).await,
-            _ => Err(ProviderError::internal(format!(
-                "Unknown resource type: {}",
-                id.resource_type
-            ))
+            _ => Err(LocalReadError::internal_caused_by(
+                "Unknown resource type",
+                UnknownReadResourceType::for_resource(id),
+            )
             .for_resource(id.clone())
             .into()),
         }

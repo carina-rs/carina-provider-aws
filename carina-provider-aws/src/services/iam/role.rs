@@ -12,21 +12,22 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, LocalReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::IamRoleReadModelSupplement;
 use crate::send_models_generated::{IamRoleCreateInput, IamRoleUpdateInput};
 
 fn decode_assume_role_policy_document(
     id: &ResourceId,
     raw: Option<&str>,
-) -> ProviderResult<Option<Value>> {
+) -> Result<Option<Value>, LocalReadError> {
     raw.map(|raw| {
-        let decoded = urlencoding::decode(raw).map_err(IamPolicyDecodeError::UrlDecode)?;
+        let decoded = urlencoding::decode(raw)
+            .map_err(|error| IamPolicyDecodeError(IamPolicyDecodeKind::UrlDecode(error)))?;
         iam_policy_json_to_value(&decoded)
     })
     .transpose()
     .map_err(|error| {
-        ProviderError::api_error_caused_by("Failed to decode assume role policy document", error)
+        LocalReadError::api_error_caused_by("Failed to decode assume role policy document", error)
             .for_resource(id.clone())
     })
 }
@@ -38,14 +39,15 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let result = self
-            .iam_client
-            .get_role()
-            .role_name(identifier)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get IAM role",
+                AbsentWhen::never(),
+                |identifier| self.iam_client.get_role().role_name(identifier.as_str()),
+            )
             .await;
 
         match result {
@@ -77,14 +79,12 @@ impl AwsProvider {
             }
             Err(e) => {
                 // Check if it's a NoSuchEntity error
-                if let Some(service_err) = e.as_service_error()
+                if let Some(service_err) = e.sdk_error().as_service_error()
                     && service_err.is_no_such_entity_exception()
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get IAM role", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(e.into())
             }
         }
     }
@@ -585,7 +585,18 @@ fn scalar_to_json(value: &Value) -> serde_json::Value {
 
 /// A policy decode failure with its original parse or numeric cause.
 #[derive(Debug, thiserror::Error)]
-pub enum IamPolicyDecodeError {
+#[error(transparent)]
+pub struct IamPolicyDecodeError(IamPolicyDecodeKind);
+
+impl IamPolicyDecodeError {
+    #[cfg(test)]
+    pub(crate) fn is_json(&self) -> bool {
+        matches!(self.0, IamPolicyDecodeKind::Json(_))
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum IamPolicyDecodeKind {
     #[error("URL decode failed")]
     UrlDecode(#[source] std::string::FromUtf8Error),
     #[error("JSON parse failed")]
@@ -603,12 +614,12 @@ pub enum IamPolicyDecodeError {
 /// snake_case; condition variable keys, ARN values, and Action / Resource
 /// literals are preserved verbatim.
 pub fn iam_policy_json_to_value(json_str: &str) -> Result<Value, IamPolicyDecodeError> {
-    let json: serde_json::Value =
-        serde_json::from_str(json_str).map_err(IamPolicyDecodeError::Json)?;
+    let json: serde_json::Value = serde_json::from_str(json_str)
+        .map_err(|error| IamPolicyDecodeError(IamPolicyDecodeKind::Json(error)))?;
     json_to_policy_doc(&json)
 }
 
-pub(crate) fn json_to_policy_doc(json: &serde_json::Value) -> Result<Value, IamPolicyDecodeError> {
+fn json_to_policy_doc(json: &serde_json::Value) -> Result<Value, IamPolicyDecodeError> {
     let serde_json::Value::Object(obj) = json else {
         return json_scalar_to_value(json);
     };
@@ -778,13 +789,13 @@ fn json_scalar_to_value(json: &serde_json::Value) -> Result<Value, IamPolicyDeco
                     Some(value) => value,
                     // Reachable only if feature unification enables serde_json's
                     // arbitrary_precision; keep decoding checked at this trust boundary.
-                    None => n
-                        .to_string()
-                        .parse()
-                        .map_err(IamPolicyDecodeError::Number)?,
+                    None => n.to_string().parse().map_err(|error| {
+                        IamPolicyDecodeError(IamPolicyDecodeKind::Number(error))
+                    })?,
                 };
-                let finite = carina_core::FiniteF64::new(raw)
-                    .map_err(IamPolicyDecodeError::NonFiniteFloat)?;
+                let finite = carina_core::FiniteF64::new(raw).map_err(|error| {
+                    IamPolicyDecodeError(IamPolicyDecodeKind::NonFiniteFloat(error))
+                })?;
                 Value::Concrete(ConcreteValue::Float(finite))
             }
         }
@@ -812,7 +823,8 @@ mod tests {
         let id = ResourceId::with_provider_identity("aws", "iam.Role", "test", None);
         for raw in ["%FF", r#"{"Version":"%FF","Statement":[]}"#] {
             let error = decode_assume_role_policy_document(&id, Some(raw))
-                .expect_err("invalid percent-encoded UTF-8 must fail the read");
+                .expect_err("invalid percent-encoded UTF-8 must fail the read")
+                .into_provider_error();
             assert_eq!(error.kind(), ProviderErrorKind::ApiError);
             let decode = error
                 .detail()
@@ -822,8 +834,8 @@ mod tests {
                 .expect("typed IAM policy decode error");
             assert!(
                 decode.matches_for_test::<IamPolicyDecodeError>(|error| matches!(
-                    error,
-                    IamPolicyDecodeError::UrlDecode(_)
+                    error.0,
+                    IamPolicyDecodeKind::UrlDecode(_)
                 ))
             );
             assert!(decode.source().unwrap().is::<std::string::FromUtf8Error>());
@@ -841,7 +853,8 @@ mod tests {
         ] {
             let encoded = urlencoding::encode(raw);
             let error = decode_assume_role_policy_document(&id, Some(&encoded))
-                .expect_err("a malformed policy must fail the read");
+                .expect_err("a malformed policy must fail the read")
+                .into_provider_error();
             assert_eq!(error.kind(), ProviderErrorKind::ApiError);
             let decode = error
                 .detail()
@@ -849,12 +862,7 @@ mod tests {
                 .unwrap()
                 .downcast_ref::<IamPolicyDecodeError>()
                 .expect("typed IAM policy decode error");
-            assert!(
-                decode.matches_for_test::<IamPolicyDecodeError>(|error| matches!(
-                    error,
-                    IamPolicyDecodeError::Json(_)
-                ))
-            );
+            assert!(decode.matches_for_test::<IamPolicyDecodeError>(IamPolicyDecodeError::is_json));
             assert!(decode.source().unwrap().is::<serde_json::Error>());
         }
     }
@@ -904,7 +912,7 @@ mod tests {
             r#"{"Statement":[{"Condition":{"NumericLessThan":{"example:Limit":1e999}}}]}"#,
         ] {
             let error = iam_policy_json_to_value(json).expect_err("out-of-range JSON number");
-            assert!(matches!(error, IamPolicyDecodeError::Json(_)));
+            assert!(error.is_json());
             let source = error.source().expect("JSON parse error must be retained");
             assert!(source.is::<serde_json::Error>());
         }

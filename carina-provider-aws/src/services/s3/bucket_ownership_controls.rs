@@ -11,7 +11,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, IncompleteRead, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketOwnershipControlsReadModel;
 use crate::send_models_generated::{
     S3BucketOwnershipControlsCreateInput, S3BucketOwnershipControlsUpdateInput,
@@ -21,17 +21,24 @@ use crate::services::s3::bucket::is_s3_not_configured_error;
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_ownership_controls(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
         let applied_identifier = identifier;
-        let bucket = identifier.as_str();
 
-        let result = self
-            .s3_client
-            .get_bucket_ownership_controls()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get bucket ownership controls",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_bucket_ownership_controls()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -52,16 +59,10 @@ impl AwsProvider {
                 found_managed_read(id, applied_identifier, model)
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "OwnershipControlsNotFoundError")
-                    || is_s3_not_configured_error(&e, "NoSuchBucket")
-                {
+                if is_s3_not_configured_error(e.sdk_error(), "OwnershipControlsNotFoundError") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(
-                    api_error_with_meta("Failed to get bucket ownership controls", e)
-                        .for_resource(id.clone())
-                        .into(),
-                )
+                Err(e.into())
             }
         }
     }
@@ -148,7 +149,7 @@ impl AwsProvider {
             })?;
 
         Ok(self
-            .read_s3_bucket_ownership_controls(id, applied_identifier)
+            .read_s3_bucket_ownership_controls(&ReadScope::new(id, applied_identifier))
             .await)
     }
 

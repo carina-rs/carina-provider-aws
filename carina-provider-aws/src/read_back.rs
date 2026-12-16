@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AwsProvider;
 use crate::provider::CreateCompletion;
-use crate::read_model::AwsReadError;
+use crate::read_model::{AwsReadError, AwsReadErrorKind};
 
 /// One schema-checked declaration; applicability belongs to its predicate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,11 +260,14 @@ impl AwsProvider {
         requirements: ReadBackRequirements,
     ) -> CreateCompletion {
         let permanent_error = match &outcome {
-            Err(AwsReadError::Provider(error)) => {
-                !matches!(error, ProviderError::NotFound(_))
-                    && Transience::of_provider_error(error) == Transience::Permanent
-            }
-            Err(AwsReadError::Incomplete(_)) | Ok(_) => false,
+            Err(error) => match error.kind() {
+                AwsReadErrorKind::Provider(error) => {
+                    !matches!(error, ProviderError::NotFound(_))
+                        && Transience::of_provider_error(error) == Transience::Permanent
+                }
+                AwsReadErrorKind::Absent | AwsReadErrorKind::Incomplete => false,
+            },
+            Ok(_) => false,
         };
         let (attributes, missing, reason) = match outcome {
             Ok(ReadOutcome::Found { state }) => {
@@ -293,10 +296,17 @@ impl AwsProvider {
                     Ok(ReadOutcome::NotFound { .. }) => {
                         ProviderError::api_error("post-apply read-back did not find the resource")
                     }
-                    Err(error) => ProviderError::api_error_caused_by(
-                        "post-apply read-back failed",
-                        error.into_provider_error(),
-                    ),
+                    Err(error) => {
+                        let context = match error.kind() {
+                            AwsReadErrorKind::Absent => {
+                                "post-apply read-back did not find the resource"
+                            }
+                            AwsReadErrorKind::Incomplete | AwsReadErrorKind::Provider(_) => {
+                                "post-apply read-back failed"
+                            }
+                        };
+                        ProviderError::api_error_caused_by(context, error.into_provider_error())
+                    }
                     Ok(ReadOutcome::Found { .. }) => unreachable!(),
                 };
                 let Some(schema) = self.resource_schema(id.resource_type.as_str()) else {
@@ -389,6 +399,39 @@ impl AwsProvider {
 mod tests {
     use crate::AwsCreateToken;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn absent_read_back_stays_pending_with_the_not_found_reason() {
+        use crate::provider::CreateCompletion;
+        use crate::read_model::AwsReadError;
+        use carina_core::provider::{AppliedIdentifier, ProviderError};
+        use carina_core::resource::ResourceId;
+
+        let (provider, connector) = crate::test_http::provider([]);
+        let id = ResourceId::with_provider_identity("aws", "s3.Bucket", "test", None);
+        let completion = provider.classify_read_back(
+            &id,
+            AppliedIdentifier::new("missing-bucket").unwrap(),
+            Default::default(),
+            Err(AwsReadError::absent_for_test(
+                id.clone(),
+                ProviderError::not_found("missing-bucket").for_resource(id.clone()),
+            )),
+            Default::default(),
+        );
+        let CreateCompletion::ReadBackPending { reason, .. } = completion else {
+            panic!("absent reads must remain pending: {completion:?}");
+        };
+        assert!(reason.detail().cause().is_some());
+        let reason =
+            carina_core::test_utils::provider_text::BindProviderText::into_host_for_test(reason);
+        assert_eq!(
+            reason.to_wire().message,
+            "post-apply read-back did not find the resource"
+        );
+        connector.assert_finished();
+    }
+
     #[test]
     fn non_empty_attribute_names_reject_empty_or_invalid_roots() {
         for names in [
@@ -470,11 +513,11 @@ mod tests {
 
     #[tokio::test]
     async fn incomplete_read_back_stays_pending_but_internal_provider_errors_finish_partial() {
-        use carina_core::provider::{AppliedIdentifier, ProviderError};
+        use carina_core::provider::AppliedIdentifier;
         use carina_core::resource::Resource;
 
         use crate::provider::CreateCompletion;
-        use crate::read_model::{AwsReadError, IncompleteRead};
+        use crate::read_model::{IncompleteRead, LocalReadError};
 
         let provider = provider().await;
         let resource: Resource = Resource::with_provider("aws", "ec2.Subnet", "test", None);
@@ -483,10 +526,11 @@ mod tests {
             &resource.id,
             identifier.clone(),
             Default::default(),
-            Err(AwsReadError::Incomplete(IncompleteRead {
+            Err(IncompleteRead {
                 id: resource.id.clone(),
                 attribute: "vpc_id",
-            })),
+            }
+            .into()),
             Default::default(),
         );
         assert!(
@@ -511,9 +555,7 @@ mod tests {
             &resource.id,
             identifier,
             Default::default(),
-            Err(AwsReadError::Provider(ProviderError::internal(
-                "read failed",
-            ))),
+            Err(LocalReadError::internal("read failed").into()),
             Default::default(),
         );
         assert!(
@@ -801,7 +843,7 @@ mod tests {
             &resource.id,
             AppliedIdentifier::new("bucket").unwrap(),
             Default::default(),
-            Err(error.into()),
+            Err(crate::read_model::AwsReadError::provider_for_test(error)),
             Default::default(),
         );
         let crate::provider::CreateCompletion::ReadBackPending { reason, .. } = completion else {
@@ -859,7 +901,7 @@ mod tests {
                 &resource.id,
                 AppliedIdentifier::new("bucket").unwrap(),
                 attributes.clone(),
-                Err(error.into()),
+                Err(crate::read_model::AwsReadError::provider_for_test(error)),
                 Default::default(),
             );
             let crate::provider::CreateCompletion::Partial {

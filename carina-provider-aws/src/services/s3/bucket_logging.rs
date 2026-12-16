@@ -15,7 +15,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, enum_attr_error, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketLoggingReadModel;
 use crate::send_models_generated::{S3BucketLoggingCreateInput, S3BucketLoggingUpdateInput};
 use crate::services::s3::bucket::is_s3_not_configured_error;
@@ -23,16 +23,23 @@ use crate::services::s3::bucket::is_s3_not_configured_error;
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_logging(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
-        let bucket = identifier.as_str();
+        let id = scope.id();
+        let identifier = scope.identifier();
 
-        let result = self
-            .s3_client
-            .get_bucket_logging()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get bucket logging",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_bucket_logging()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -57,14 +64,7 @@ impl AwsProvider {
                     },
                 )
             }
-            Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchBucket") {
-                    return Ok(ReadOutcome::not_found(id.clone()));
-                }
-                Err(api_error_with_meta("Failed to get bucket logging", e)
-                    .for_resource(id.clone())
-                    .into())
-            }
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -176,7 +176,9 @@ impl AwsProvider {
                 api_error_with_meta("Failed to put bucket logging", e).for_resource(id.clone())
             })?;
 
-        Ok(self.read_s3_bucket_logging(id, applied_identifier).await)
+        Ok(self
+            .read_s3_bucket_logging(&ReadScope::new(id, applied_identifier))
+            .await)
     }
 
     pub(crate) async fn delete_s3_bucket_logging_idempotent(

@@ -16,7 +16,7 @@ use crate::helpers::{
     CreatePoll, DeletePoll, build_tag_specification_with_create_token, optional_enum_struct_field,
 };
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2TransitGatewayAttachmentReadModelSupplement;
 use crate::send_models_generated::{
     Ec2TransitGatewayAttachmentCreateInput, Ec2TransitGatewayAttachmentUpdateInput,
@@ -135,23 +135,26 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
         // Measured with account carina-test-009 in ap-northeast-1 on
         // 2026-10-24: `aws ec2 describe-transit-gateway-vpc-attachments
         // --transit-gateway-attachment-ids <unknown>` returned
-        // InvalidTransitGatewayAttachmentID.NotFound.
-        let result = self
-            .ec2_client
-            .describe_transit_gateway_vpc_attachments()
-            .transit_gateway_attachment_ids(identifier)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe transit gateway VPC attachments", e)
-                    .for_resource(id.clone())
-            })?;
+        // InvalidTransitGatewayAttachmentID.NotFound (unmodeled in Smithy).
+        // The related DescribeTransitGatewayAttachments operation was also
+        // measured in ap-northeast-1 on 2026-12-15 with the same code.
+        let result = scope
+            .send(
+                "Failed to describe transit gateway VPC attachments",
+                AbsentWhen::code("InvalidTransitGatewayAttachmentID.NotFound"),
+                |identifier| {
+                    self.ec2_client
+                        .describe_transit_gateway_vpc_attachments()
+                        .transit_gateway_attachment_ids(identifier.as_str())
+                },
+            )
+            .await?;
 
         if let Some(att) = result.transit_gateway_vpc_attachments().first() {
             // Skip deleted attachments

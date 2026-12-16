@@ -9,7 +9,7 @@ use crate::aws_operation::ClientToken;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{build_tag_specification_with_create_token, send_aws_operation_with_token};
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2EgressOnlyInternetGatewayReadModelSupplement;
 use crate::send_models_generated::{
     Ec2EgressOnlyInternetGatewayCreateInput, Ec2EgressOnlyInternetGatewayUpdateInput,
@@ -22,19 +22,20 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let result = self
-            .ec2_client
-            .describe_egress_only_internet_gateways()
-            .egress_only_internet_gateway_ids(identifier)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe egress-only internet gateways", e)
-                    .for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe egress-only internet gateways",
+                AbsentWhen::never(),
+                |identifier| {
+                    self.ec2_client
+                        .describe_egress_only_internet_gateways()
+                        .egress_only_internet_gateway_ids(identifier.as_str())
+                },
+            )
+            .await?;
 
         if let Some(eigw) = result.egress_only_internet_gateways().first() {
             let fields = Self::extract_ec2_egress_only_internet_gateway_attributes(eigw);

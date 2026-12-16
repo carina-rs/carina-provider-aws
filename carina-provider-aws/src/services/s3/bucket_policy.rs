@@ -1,5 +1,5 @@
+use carina_core::provider::ProviderResult;
 use carina_core::provider::{AppliedIdentifier, ReadOutcome};
-use carina_core::provider::{ProviderError, ProviderResult};
 use carina_core::resource::{
     AbsoluteBindingAddress, NoPlaceholder, Resource, ResourceId, SnapshotState, Value,
 };
@@ -8,15 +8,17 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, IncompleteRead, found_managed_read};
+use crate::read_model::{
+    AbsentWhen, AwsReadError, IncompleteRead, LocalReadError, ReadScope, found_managed_read,
+};
 use crate::read_models_generated::S3BucketPolicyReadModel;
 use crate::send_models_generated::{S3BucketPolicyCreateInput, S3BucketPolicyUpdateInput};
 use crate::services::iam::role::{iam_policy_json_to_value, resolve_iam_policy_value};
 use crate::services::s3::bucket::is_s3_not_configured_error;
 
-fn decode_bucket_policy(id: &ResourceId, raw: &str) -> ProviderResult<Value> {
+fn decode_bucket_policy(id: &ResourceId, raw: &str) -> Result<Value, LocalReadError> {
     iam_policy_json_to_value(raw).map_err(|error| {
-        ProviderError::api_error_caused_by("Failed to parse bucket policy", error)
+        LocalReadError::api_error_caused_by("Failed to parse bucket policy", error)
             .for_resource(id.clone())
     })
 }
@@ -28,17 +30,24 @@ impl AwsProvider {
     /// bucket has no policy (`NoSuchBucketPolicy`); other errors propagate.
     pub(crate) async fn read_s3_bucket_policy(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
         let applied_identifier = identifier;
-        let bucket = identifier.as_str();
 
-        let result = self
-            .s3_client
-            .get_bucket_policy()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get bucket policy",
+                // Measured ap-northeast-1, 2026-12-15: GetBucketPolicy returns
+                // NoSuchBucket for a missing bucket.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_bucket_policy()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -59,12 +68,10 @@ impl AwsProvider {
                 }
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchBucketPolicy") {
+                if is_s3_not_configured_error(e.sdk_error(), "NoSuchBucketPolicy") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get bucket policy", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(e.into())
             }
         }
     }
@@ -130,7 +137,9 @@ impl AwsProvider {
                 api_error_with_meta("Failed to put bucket policy", e).for_resource(id.clone())
             })?;
 
-        Ok(self.read_s3_bucket_policy(id, applied_identifier).await)
+        Ok(self
+            .read_s3_bucket_policy(&ReadScope::new(id, applied_identifier))
+            .await)
     }
 
     /// Delete an S3 BucketPolicy idempotently.
@@ -182,8 +191,9 @@ mod tests {
             r#"{"Statement":[{"Condition":{"NumericLessThan":{"example:Limit":1e999}}}]}"#,
             r#"{"Statement":[{"Condition":{"NumericLessThan":{"example:Limit":-1e999}}}]}"#,
         ] {
-            let error =
-                decode_bucket_policy(&id, raw).expect_err("a malformed policy must fail the read");
+            let error = decode_bucket_policy(&id, raw)
+                .expect_err("a malformed policy must fail the read")
+                .into_provider_error();
             assert_eq!(error.kind(), ProviderErrorKind::ApiError);
             let decode = error
                 .detail()
@@ -191,12 +201,7 @@ mod tests {
                 .unwrap()
                 .downcast_ref::<IamPolicyDecodeError>()
                 .expect("typed IAM policy decode error");
-            assert!(
-                decode.matches_for_test::<IamPolicyDecodeError>(|error| matches!(
-                    error,
-                    IamPolicyDecodeError::Json(_)
-                ))
-            );
+            assert!(decode.matches_for_test::<IamPolicyDecodeError>(IamPolicyDecodeError::is_json));
             assert!(decode.source().unwrap().is::<serde_json::Error>());
         }
     }

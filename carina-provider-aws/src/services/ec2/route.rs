@@ -7,7 +7,7 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::Ec2RouteReadModelSupplement;
 use crate::send_models_generated::{Ec2RouteCreateInput, Ec2RouteUpdateInput};
 
@@ -18,6 +18,7 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         // Parse composite identifier: route_table_id|destination_cidr_block
         let applied_identifier = identifier;
         let identifier = identifier.as_str();
@@ -27,15 +28,21 @@ impl AwsProvider {
         };
 
         // Describe the route table to get its routes
-        let result = self
-            .ec2_client
-            .describe_route_tables()
-            .route_table_ids(route_table_id)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe route table", e).for_resource(id.clone())
-            })?;
+        // This missing-identifier code is unmodeled in the EC2 Smithy model.
+        // Measured ap-northeast-1, 2026-12-15: DescribeRouteTables for an
+        // unknown identifier returns InvalidRouteTableID.NotFound.
+        // A route cannot outlive the table from its own composite identifier.
+        let result = scope
+            .send(
+                "Failed to describe route table",
+                AbsentWhen::code("InvalidRouteTableID.NotFound"),
+                |identifier| {
+                    self.ec2_client
+                        .describe_route_tables()
+                        .route_table_ids(identifier.as_str().split('|').next().unwrap_or_default())
+                },
+            )
+            .await?;
 
         if let Some(rt) = result.route_tables().first() {
             // Find the route matching destination_cidr_block

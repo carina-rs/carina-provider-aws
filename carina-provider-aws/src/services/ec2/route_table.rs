@@ -3,10 +3,9 @@ use carina_core::resource::{AbsoluteBindingAddress, NoPlaceholder, Resource, Res
 
 use crate::AwsProvider;
 use crate::aws_operation::ClientToken;
-use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{build_tag_specification_with_create_token, send_aws_operation_with_token};
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2RouteTableReadModelSupplement;
 use crate::send_models_generated::Ec2RouteTableCreateInput;
 
@@ -19,23 +18,22 @@ impl AwsProvider {
     ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let filter = Filter::builder()
-            .name("route-table-id")
-            .values(identifier)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_route_tables()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe route tables", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe route tables",
+                AbsentWhen::never(),
+                |identifier| {
+                    let filter = Filter::builder()
+                        .name("route-table-id")
+                        .values(identifier.as_str())
+                        .build();
+                    self.ec2_client.describe_route_tables().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(rt) = result.route_tables().first() {
             let fields = Self::extract_ec2_route_table_attributes(rt);

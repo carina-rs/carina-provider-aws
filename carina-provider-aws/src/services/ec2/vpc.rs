@@ -11,7 +11,9 @@ use crate::aws_operation::ClientToken;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, build_tag_specification_with_create_token, retry_aws_operation};
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, IncompleteRead, empty_map_value, found_managed_read};
+use crate::read_model::{
+    AbsentWhen, AwsReadError, IncompleteRead, ReadScope, empty_map_value, found_managed_read,
+};
 use crate::read_models_generated::Ec2VpcReadModelSupplement;
 use crate::send_models_generated::{Ec2VpcCreateInput, Ec2VpcUpdateInput};
 
@@ -51,53 +53,63 @@ impl AwsProvider {
     ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let filter = Filter::builder().name("vpc-id").values(identifier).build();
-
-        let result = self
-            .ec2_client
-            .describe_vpcs()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe VPCs", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe VPCs",
+                AbsentWhen::never(),
+                |identifier| {
+                    let filter = Filter::builder()
+                        .name("vpc-id")
+                        .values(identifier.as_str())
+                        .build();
+                    self.ec2_client.describe_vpcs().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(vpc) = result.vpcs().first() {
             let fields = Self::extract_ec2_vpc_attributes(vpc);
 
             let tags = Self::ec2_tags_to_value(vpc.tags()).unwrap_or_else(empty_map_value);
 
-            // Get VPC attributes for DNS settings (not in Vpc struct)
-            let vpc_id_str = vpc.vpc_id().ok_or_else(|| IncompleteRead {
+            // Require the canonical response ID before reading DNS attributes
+            // through the resource's own scoped identifier.
+            vpc.vpc_id().ok_or_else(|| IncompleteRead {
                 id: id.clone(),
                 attribute: "vpc_id",
             })?;
-            let dns_support = self
-                .ec2_client
-                .describe_vpc_attribute()
-                .vpc_id(vpc_id_str)
-                .attribute(carina_aws_types::sdk::ec2::types::VpcAttributeName::EnableDnsSupport)
-                .send()
-                .await
-                .map_err(|error| {
-                    api_error_with_meta("Failed to read VPC DNS support", error)
-                        .for_resource(id.clone())
-                })?;
-            let dns_hostnames = self
-                .ec2_client
-                .describe_vpc_attribute()
-                .vpc_id(vpc_id_str)
-                .attribute(carina_aws_types::sdk::ec2::types::VpcAttributeName::EnableDnsHostnames)
-                .send()
-                .await
-                .map_err(|error| {
-                    api_error_with_meta("Failed to read VPC DNS hostnames", error)
-                        .for_resource(id.clone())
-                })?;
+            // This missing-identifier code is unmodeled in the EC2 Smithy model.
+            // Measured ap-northeast-1, 2026-12-15: DescribeVpcAttribute for an
+            // unknown VPC returns InvalidVpcID.NotFound.
+            let dns_support = scope
+                .send(
+                    "Failed to read VPC DNS support",
+                    AbsentWhen::code("InvalidVpcID.NotFound"),
+                    |identifier| {
+                        self.ec2_client
+                            .describe_vpc_attribute()
+                            .vpc_id(identifier.as_str())
+                            .attribute(carina_aws_types::sdk::ec2::types::VpcAttributeName::EnableDnsSupport)
+                    },
+                )
+                .await?;
+            // Measured ap-northeast-1, 2026-12-15: DescribeVpcAttribute for an
+            // unknown VPC returns InvalidVpcID.NotFound.
+            let dns_hostnames = scope
+                .send(
+                    "Failed to read VPC DNS hostnames",
+                    AbsentWhen::code("InvalidVpcID.NotFound"),
+                    |identifier| {
+                        self.ec2_client
+                            .describe_vpc_attribute()
+                            .vpc_id(identifier.as_str())
+                            .attribute(carina_aws_types::sdk::ec2::types::VpcAttributeName::EnableDnsHostnames)
+                    },
+                )
+                .await?;
 
             let ipv4_netmask_length = vpc.cidr_block().and_then(|cidr| {
                 cidr.rsplit_once('/').and_then(|(_, prefix)| {

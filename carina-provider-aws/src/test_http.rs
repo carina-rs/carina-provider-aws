@@ -11,9 +11,61 @@ use aws_smithy_types::body::SdkBody;
 
 use crate::{AwsProvider, BoundedSdkConfig};
 
+#[derive(Clone, Debug)]
+pub(crate) struct Response {
+    status: u16,
+    body: String,
+    headers: Vec<(&'static str, &'static str)>,
+    method: Option<&'static str>,
+    uri_contains: Option<&'static str>,
+    action: Option<&'static str>,
+}
+
+impl Response {
+    pub(crate) fn new(status: u16, body: impl Into<String>) -> Self {
+        Self {
+            status,
+            body: body.into(),
+            headers: Vec::new(),
+            method: None,
+            uri_contains: None,
+            action: None,
+        }
+    }
+
+    pub(crate) fn header(mut self, name: &'static str, value: &'static str) -> Self {
+        self.headers.push((name, value));
+        self
+    }
+
+    pub(crate) fn method(mut self, method: &'static str) -> Self {
+        self.method = Some(method);
+        self
+    }
+
+    pub(crate) fn uri_contains(mut self, uri: &'static str) -> Self {
+        self.uri_contains = Some(uri);
+        self
+    }
+
+    pub(crate) fn action(mut self, action: &'static str) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    fn matches(&self, request: &HttpRequest, action: &str) -> bool {
+        self.method.is_none_or(|method| request.method() == method)
+            && self
+                .uri_contains
+                .is_none_or(|uri| request.uri().contains(uri))
+            && self.action.is_none_or(|expected| action == expected)
+    }
+}
+
 #[derive(Debug)]
 struct Script {
-    responses: VecDeque<(u16, String)>,
+    responses: VecDeque<Response>,
+    routes: Vec<Response>,
     requests: Vec<String>,
     unexpected_requests: Vec<String>,
 }
@@ -58,14 +110,26 @@ impl HttpConnector for ScriptedConnector {
             })
             .unwrap_or("<unavailable>");
         let request_description = format!(
-            "action={action}; uri={}; body={}",
+            "method={}; action={action}; uri={}; body={}",
+            request.method(),
             request.uri(),
             request_body.as_deref().unwrap_or("<unavailable>")
         );
         let response = {
             let mut script = self.0.lock().expect("script lock");
             script.requests.push(request_description.clone());
-            let response = script.responses.pop_front();
+            let response = if script.routes.is_empty() {
+                script
+                    .responses
+                    .pop_front()
+                    .filter(|response| response.matches(&request, action))
+            } else {
+                script
+                    .routes
+                    .iter()
+                    .find(|response| response.matches(&request, action))
+                    .cloned()
+            };
             if response.is_none() {
                 script.unexpected_requests.push(request_description.clone());
             }
@@ -73,8 +137,12 @@ impl HttpConnector for ScriptedConnector {
         };
         // Release the lock before panicking so assert_finished can still report
         // the unexpected request if the SDK catches the connector panic.
-        let (status, body) =
-            response.unwrap_or_else(|| panic!("unexpected request: {request_description}"));
+        let Response {
+            status,
+            body,
+            headers,
+            ..
+        } = response.unwrap_or_else(|| panic!("unexpected request: {request_description}"));
         HttpConnectorFuture::new(async move {
             let content_type = if body.trim_start().starts_with('{') {
                 "application/x-amz-json-1.1"
@@ -89,6 +157,9 @@ impl HttpConnector for ScriptedConnector {
             response
                 .headers_mut()
                 .insert("x-amzn-requestid", "test-request");
+            for (name, value) in headers {
+                response.headers_mut().insert(name, value);
+            }
             Ok(response)
         })
     }
@@ -103,8 +174,33 @@ fn query_action(parameters: &str) -> Option<&str> {
 pub(crate) fn provider(
     responses: impl IntoIterator<Item = (u16, String)>,
 ) -> (AwsProvider, ScriptedConnector) {
+    provider_with_responses(
+        responses
+            .into_iter()
+            .map(|(status, body)| Response::new(status, body)),
+    )
+}
+
+pub(crate) fn provider_with_responses(
+    responses: impl IntoIterator<Item = Response>,
+) -> (AwsProvider, ScriptedConnector) {
+    build_provider(responses.into_iter().collect(), Vec::new())
+}
+
+/// Match routes in order and reuse their responses, including SDK retries.
+pub(crate) fn provider_with_routes(
+    routes: impl IntoIterator<Item = Response>,
+) -> (AwsProvider, ScriptedConnector) {
+    build_provider(VecDeque::new(), routes.into_iter().collect())
+}
+
+fn build_provider(
+    responses: VecDeque<Response>,
+    routes: Vec<Response>,
+) -> (AwsProvider, ScriptedConnector) {
     let connector = ScriptedConnector(Arc::new(Mutex::new(Script {
-        responses: responses.into_iter().collect(),
+        responses,
+        routes,
         requests: Vec::new(),
         unexpected_requests: Vec::new(),
     })));

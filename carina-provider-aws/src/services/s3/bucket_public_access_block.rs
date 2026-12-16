@@ -10,7 +10,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketPublicAccessBlockReadModel;
 use crate::send_models_generated::{
     S3BucketPublicAccessBlockCreateInput, S3BucketPublicAccessBlockUpdateInput,
@@ -25,16 +25,23 @@ impl AwsProvider {
     /// (`NoSuchPublicAccessBlockConfiguration`).
     pub(crate) async fn read_s3_bucket_public_access_block(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
-        let bucket = identifier.as_str();
+        let id = scope.id();
+        let identifier = scope.identifier();
 
-        let result = self
-            .s3_client
-            .get_public_access_block()
-            .bucket(bucket)
-            .send()
+        let result = scope
+            .send(
+                "Failed to get public access block",
+                // Measured ap-northeast-1, 2026-12-15: GetPublicAccessBlock returns
+                // NoSuchBucket for a missing bucket.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| {
+                    self.s3_client
+                        .get_public_access_block()
+                        .bucket(identifier.as_str())
+                },
+            )
             .await;
 
         match result {
@@ -63,12 +70,11 @@ impl AwsProvider {
                 )
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchPublicAccessBlockConfiguration") {
+                if is_s3_not_configured_error(e.sdk_error(), "NoSuchPublicAccessBlockConfiguration")
+                {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to get public access block", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(e.into())
             }
         }
     }
@@ -184,7 +190,7 @@ impl AwsProvider {
             })?;
 
         Ok(self
-            .read_s3_bucket_public_access_block(id, applied_identifier)
+            .read_s3_bucket_public_access_block(&ReadScope::new(id, applied_identifier))
             .await)
     }
 

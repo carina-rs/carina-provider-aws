@@ -6,7 +6,7 @@ use carina_core::schema::CompiledResourceSchema;
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, ManagedReadModel, found_managed_read};
+use crate::read_model::{AwsReadError, ManagedReadModel, ReadScope, found_managed_read};
 use crate::read_models_generated::OrganizationsOrganizationReadModelSupplement;
 use crate::send_models_generated::OrganizationsOrganizationCreateInput;
 
@@ -17,13 +17,14 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let _identifier = identifier.as_str();
 
-        match self
-            .organizations_client
-            .describe_organization()
-            .send()
+        // DescribeOrganization identifies the caller's organization implicitly.
+        match scope
+            .send_related("Failed to describe organization", || {
+                self.organizations_client.describe_organization()
+            })
             .await
         {
             Ok(response) => {
@@ -37,14 +38,12 @@ impl AwsProvider {
                 }
             }
             Err(e) => {
-                if let Some(service_err) = e.as_service_error()
+                if let Some(service_err) = e.sdk_error().as_service_error()
                     && service_err.is_aws_organizations_not_in_use_exception()
                 {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(api_error_with_meta("Failed to describe organization", e)
-                    .for_resource(id.clone())
-                    .into())
+                Err(e.into())
             }
         }
     }

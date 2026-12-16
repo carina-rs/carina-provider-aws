@@ -9,7 +9,7 @@ use crate::aws_operation::ClientToken;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::build_tag_specification_with_create_token;
 use crate::provider::{AwsCreateAttempt, TaggedEc2Create};
-use crate::read_model::{AwsReadError, empty_map_value, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, empty_map_value, found_managed_read};
 use crate::read_models_generated::Ec2InternetGatewayReadModelSupplement;
 use crate::send_models_generated::Ec2InternetGatewayCreateInput;
 
@@ -22,24 +22,22 @@ impl AwsProvider {
     ) -> Result<ReadOutcome, AwsReadError> {
         use carina_aws_types::sdk::ec2::types::Filter;
 
+        let scope = ReadScope::new(id, identifier);
         let applied_identifier = identifier;
-        let identifier = identifier.as_str();
 
-        let filter = Filter::builder()
-            .name("internet-gateway-id")
-            .values(identifier)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_internet_gateways()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe internet gateways", e)
-                    .for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe internet gateways",
+                AbsentWhen::never(),
+                |identifier| {
+                    let filter = Filter::builder()
+                        .name("internet-gateway-id")
+                        .values(identifier.as_str())
+                        .build();
+                    self.ec2_client.describe_internet_gateways().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(igw) = result.internet_gateways().first() {
             let fields = Self::extract_ec2_internet_gateway_attributes(igw);

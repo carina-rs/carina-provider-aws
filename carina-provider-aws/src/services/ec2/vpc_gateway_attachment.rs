@@ -7,7 +7,7 @@ use carina_core::resource::{
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::Ec2VpcGatewayAttachmentReadModel;
 use crate::send_models_generated::{
     Ec2VpcGatewayAttachmentCreateInput, Ec2VpcGatewayAttachmentUpdateInput,
@@ -22,22 +22,20 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
-        let applied_identifier = identifier;
+        let scope = ReadScope::new(id, identifier);
         let identifier = identifier.as_str();
 
         // Parse composite identifier: vpc_id|gateway_id
-        let Some((vpc_id, gateway_id)) = identifier.split_once('|') else {
+        let Some((_vpc_id, gateway_id)) = identifier.split_once('|') else {
             return Ok(ReadOutcome::not_found(id.clone()));
         };
 
         if gateway_id.starts_with("igw-") {
             // Internet Gateway attachment
-            self.read_igw_attachment(id, vpc_id, gateway_id, applied_identifier)
-                .await
+            self.read_igw_attachment(&scope).await
         } else if gateway_id.starts_with("vgw-") {
             // VPN Gateway attachment
-            self.read_vgw_attachment(id, vpc_id, gateway_id, applied_identifier)
-                .await
+            self.read_vgw_attachment(&scope).await
         } else {
             Ok(ReadOutcome::not_found(id.clone()))
         }
@@ -45,28 +43,33 @@ impl AwsProvider {
 
     async fn read_igw_attachment(
         &self,
-        id: &ResourceId,
-        vpc_id: &str,
-        igw_id: &str,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
+        let Some((vpc_id, igw_id)) = identifier.as_str().split_once('|') else {
+            return Ok(ReadOutcome::not_found(id.clone()));
+        };
         use carina_aws_types::sdk::ec2::types::Filter;
 
-        let filter = Filter::builder()
-            .name("internet-gateway-id")
-            .values(igw_id)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_internet_gateways()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe internet gateways", e)
-                    .for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe internet gateways",
+                AbsentWhen::never(),
+                |identifier| {
+                    let gateway_id = identifier
+                        .as_str()
+                        .split_once('|')
+                        .map(|(_, gateway)| gateway)
+                        .unwrap_or_default();
+                    let filter = Filter::builder()
+                        .name("internet-gateway-id")
+                        .values(gateway_id)
+                        .build();
+                    self.ec2_client.describe_internet_gateways().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(igw) = result.internet_gateways().first() {
             // Check if the IGW is attached to the specified VPC
@@ -89,27 +92,33 @@ impl AwsProvider {
 
     async fn read_vgw_attachment(
         &self,
-        id: &ResourceId,
-        vpc_id: &str,
-        vgw_id: &str,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let id = scope.id();
+        let identifier = scope.identifier();
+        let Some((vpc_id, vgw_id)) = identifier.as_str().split_once('|') else {
+            return Ok(ReadOutcome::not_found(id.clone()));
+        };
         use carina_aws_types::sdk::ec2::types::Filter;
 
-        let filter = Filter::builder()
-            .name("vpn-gateway-id")
-            .values(vgw_id)
-            .build();
-
-        let result = self
-            .ec2_client
-            .describe_vpn_gateways()
-            .filters(filter)
-            .send()
-            .await
-            .map_err(|e| {
-                api_error_with_meta("Failed to describe VPN gateways", e).for_resource(id.clone())
-            })?;
+        let result = scope
+            .send(
+                "Failed to describe VPN gateways",
+                AbsentWhen::never(),
+                |identifier| {
+                    let gateway_id = identifier
+                        .as_str()
+                        .split_once('|')
+                        .map(|(_, gateway)| gateway)
+                        .unwrap_or_default();
+                    let filter = Filter::builder()
+                        .name("vpn-gateway-id")
+                        .values(gateway_id)
+                        .build();
+                    self.ec2_client.describe_vpn_gateways().filters(filter)
+                },
+            )
+            .await?;
 
         if let Some(vgw) = result.vpn_gateways().first() {
             for attachment in vgw.vpc_attachments() {

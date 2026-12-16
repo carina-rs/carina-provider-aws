@@ -20,10 +20,12 @@ use carina_core::resource::{
 use carina_core::schema::CompiledResourceSchema;
 use carina_plugin_sdk::{DesiredInputs, DesiredScalar, DesiredValue, DesiredValueMut, DesiredView};
 
+use carina_aws_types::sdk::route53::operation::list_resource_record_sets::ListResourceRecordSetsError;
+
 use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, LocalReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::Route53RecordSetReadModelSupplement;
 use crate::resend_safety_generated::Route53Client;
 use crate::send_models_generated::{Route53RecordSetCreateInput, Route53RecordSetUpdateInput};
@@ -113,7 +115,7 @@ impl RecordSetIdentity {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-enum RecordSetIdentityError {
+pub(crate) enum RecordSetIdentityError {
     #[error("expected a record set identifier with exactly three parts: hosted_zone_id|name|type")]
     InvalidFormat,
     #[error(
@@ -615,8 +617,9 @@ impl AwsProvider {
         id: &ResourceId,
         identifier: &AppliedIdentifier,
     ) -> Result<ReadOutcome, AwsReadError> {
+        let scope = ReadScope::new(id, identifier);
         let identity = RecordSetIdentity::parse(identifier).map_err(|error| {
-            ProviderError::invalid_input_caused_by("Invalid record set identifier", error)
+            LocalReadError::invalid_input_caused_by("Invalid record set identifier", error)
                 .for_resource(id.clone())
         })?;
 
@@ -632,19 +635,30 @@ impl AwsProvider {
         let mut start_identifier: Option<String> = None;
 
         loop {
-            let mut request = self
-                .route53_client
-                .list_resource_record_sets()
-                .hosted_zone_id(&identity.hosted_zone_id)
-                .set_start_record_name(start_name.take())
-                .set_start_record_type(start_type.take());
-            if let Some(sid) = start_identifier.take() {
-                request = request.start_record_identifier(sid);
-            }
-
-            let result = request.send().await.map_err(|e| {
-                api_error_with_meta("Failed to list record sets", e).for_resource(id.clone())
-            })?;
+            // Measured ap-northeast-1, 2026-12-15: ListResourceRecordSets with an
+            // unknown hosted zone returns NoSuchHostedZone (typed in Smithy).
+            // The hosted zone comes from this record's own composite identifier;
+            // it cannot be deleted while it holds non-default records.
+            let result = scope
+                .send(
+                    "Failed to list record sets",
+                    AbsentWhen::service(ListResourceRecordSetsError::is_no_such_hosted_zone),
+                    |identifier| {
+                        let mut request = self
+                            .route53_client
+                            .list_resource_record_sets()
+                            .hosted_zone_id(
+                                identifier.as_str().split('|').next().unwrap_or_default(),
+                            )
+                            .set_start_record_name(start_name.take())
+                            .set_start_record_type(start_type.take());
+                        if let Some(sid) = start_identifier.take() {
+                            request = request.start_record_identifier(sid);
+                        }
+                        request
+                    },
+                )
+                .await?;
 
             match scan_page_for_record(result.resource_record_sets(), &identity) {
                 PageScan::Found(rrs) => {

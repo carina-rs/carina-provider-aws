@@ -11,7 +11,7 @@ use crate::AwsProvider;
 use crate::error_helpers::api_error_with_meta;
 use crate::helpers::{RetryPolicy, retry_aws_operation};
 use crate::provider::TypedCreateCompletion;
-use crate::read_model::{AwsReadError, found_managed_read};
+use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
 use crate::read_models_generated::S3BucketCorsConfigurationReadModel;
 use crate::send_models_generated::{
     S3BucketCorsConfigurationCreateInput, S3BucketCorsConfigurationUpdateInput,
@@ -21,12 +21,20 @@ use crate::services::s3::bucket::is_s3_not_configured_error;
 impl AwsProvider {
     pub(crate) async fn read_s3_bucket_cors_configuration(
         &self,
-        id: &ResourceId,
-        identifier: &AppliedIdentifier,
+        scope: &ReadScope<'_>,
     ) -> Result<ReadOutcome, AwsReadError> {
-        let bucket = identifier.as_str();
+        let id = scope.id();
+        let identifier = scope.identifier();
 
-        let result = self.s3_client.get_bucket_cors().bucket(bucket).send().await;
+        let result = scope
+            .send(
+                "Failed to get bucket cors configuration",
+                // This read mapped NoSuchBucket to not-found before #738;
+                // it was not re-measured on 2026-12-15.
+                AbsentWhen::code("NoSuchBucket"),
+                |identifier| self.s3_client.get_bucket_cors().bucket(identifier.as_str()),
+            )
+            .await;
 
         match result {
             Ok(output) => {
@@ -41,16 +49,10 @@ impl AwsProvider {
                 )
             }
             Err(e) => {
-                if is_s3_not_configured_error(&e, "NoSuchCORSConfiguration")
-                    || is_s3_not_configured_error(&e, "NoSuchBucket")
-                {
+                if is_s3_not_configured_error(e.sdk_error(), "NoSuchCORSConfiguration") {
                     return Ok(ReadOutcome::not_found(id.clone()));
                 }
-                Err(
-                    api_error_with_meta("Failed to get bucket cors configuration", e)
-                        .for_resource(id.clone())
-                        .into(),
-                )
+                Err(e.into())
             }
         }
     }
@@ -139,7 +141,7 @@ impl AwsProvider {
             })?;
 
         Ok(self
-            .read_s3_bucket_cors_configuration(id, applied_identifier)
+            .read_s3_bucket_cors_configuration(&ReadScope::new(id, applied_identifier))
             .await)
     }
 
