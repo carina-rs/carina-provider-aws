@@ -816,7 +816,7 @@ mod tests {
             let normalized = resource.get_attr("ipv6_cidr_block").unwrap();
             // The slot includes validate_ec2_subnet_ipv6_cidr's custom validator.
             cidr_type.validate(normalized).unwrap();
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 normalized,
                 &Value::Concrete(ConcreteValue::String(expected.into()))
             );
@@ -841,7 +841,7 @@ mod tests {
             carina_plugin_sdk::NativeDesiredNormalization::from_core(&mut resource).unwrap();
         normalize_subnet_ipv6_cidr_blocks(&mut desired.view()).unwrap();
         desired.finish().unwrap();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             resource.get_attr("ipv6_cidr_block"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "2001:db8::/64".into()

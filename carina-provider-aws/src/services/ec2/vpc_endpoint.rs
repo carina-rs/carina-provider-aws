@@ -418,8 +418,8 @@ mod tests {
     #[test]
     fn endpoint_read_policy_preserves_absence_and_decodes_json() {
         let id = ResourceId::with_provider_identity("aws", "ec2.VpcEndpoint", "test", None);
-        assert_eq!(decode_endpoint_policy(&id, None).unwrap(), None);
-        assert_eq!(
+        carina_core::assert_differ_eq!(decode_endpoint_policy(&id, None).unwrap(), None);
+        carina_core::assert_differ_eq!(
             decode_endpoint_policy(&id, Some("{}")).unwrap(),
             Some(empty_map_value()),
         );

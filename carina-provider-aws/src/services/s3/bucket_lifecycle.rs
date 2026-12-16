@@ -934,7 +934,7 @@ mod tests {
     #[test]
     fn empty_filter_is_preserved_on_read() {
         let empty = LifecycleRuleFilter::builder().build();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             filter_to_value(&empty),
             Value::Concrete(ConcreteValue::Map(IndexMap::new()))
         );
@@ -958,7 +958,7 @@ mod tests {
         let Some(Value::Concrete(ConcreteValue::Map(filter))) = m.get("filter") else {
             panic!("filter should round-trip");
         };
-        assert_eq!(filter.get("prefix"), Some(&str_val("logs/")));
+        carina_core::assert_differ_eq!(filter.get("prefix"), Some(&str_val("logs/")));
     }
 
     #[test]
@@ -986,15 +986,15 @@ mod tests {
         else {
             panic!("expected rule map");
         };
-        assert_eq!(read.get("id"), Some(&str_val("")));
+        carina_core::assert_differ_eq!(read.get("id"), Some(&str_val("")));
         let Some(Value::Concrete(ConcreteValue::Map(filter))) = read.get("filter") else {
             panic!("expected filter map");
         };
-        assert_eq!(filter.get("prefix"), Some(&str_val("")));
+        carina_core::assert_differ_eq!(filter.get("prefix"), Some(&str_val("")));
         let Some(Value::Concrete(ConcreteValue::Map(expiration))) = read.get("expiration") else {
             panic!("expected expiration map");
         };
-        assert_eq!(expiration.get("date"), Some(&str_val(date)));
+        carina_core::assert_differ_eq!(expiration.get("date"), Some(&str_val(date)));
         let Some(Value::Concrete(ConcreteValue::List(transitions))) = read.get("transitions")
         else {
             panic!("expected transitions list");
@@ -1002,7 +1002,7 @@ mod tests {
         let Value::Concrete(ConcreteValue::Map(transition)) = &transitions[0] else {
             panic!("expected transition map");
         };
-        assert_eq!(transition.get("date"), Some(&str_val(date)));
+        carina_core::assert_differ_eq!(transition.get("date"), Some(&str_val(date)));
     }
 
     #[test]
@@ -1017,7 +1017,7 @@ mod tests {
         else {
             panic!("expected rule map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             read.get("expiration"),
             Some(&Value::Concrete(ConcreteValue::Map(IndexMap::new())))
         );

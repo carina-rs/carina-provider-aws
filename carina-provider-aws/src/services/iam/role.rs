@@ -870,10 +870,13 @@ mod tests {
     #[test]
     fn role_read_policy_preserves_absence_and_decodes_url_encoded_json() {
         let id = ResourceId::with_provider_identity("aws", "iam.Role", "test", None);
-        assert_eq!(decode_assume_role_policy_document(&id, None).unwrap(), None);
+        carina_core::assert_differ_eq!(
+            decode_assume_role_policy_document(&id, None).unwrap(),
+            None
+        );
         let raw = r#"{"Statement":[]}"#;
         for policy in [raw.to_string(), urlencoding::encode(raw).into_owned()] {
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 decode_assume_role_policy_document(&id, Some(&policy)).unwrap(),
                 Some(Value::Concrete(ConcreteValue::Map(IndexMap::from([(
                     "statement".to_string(),
@@ -898,7 +901,7 @@ mod tests {
             assert_eq!(number.get().to_bits(), expected.to_bits(), "{json}");
             assert_eq!(scalar_to_json(&value), serde_json::json!(expected));
         }
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             iam_policy_json_to_value("9223372036854775807").unwrap(),
             Value::Concrete(ConcreteValue::Int(i64::MAX)),
         );
@@ -1366,7 +1369,7 @@ mod tests {
         let original = full_deny_policy_value();
         let json = value_to_iam_policy_json(&original).expect("to json");
         let roundtripped = iam_policy_json_to_value(&json).expect("from json");
-        assert_eq!(original, roundtripped, "round-trip must be lossless");
+        carina_core::assert_differ_eq!(original, roundtripped, "round-trip must be lossless");
     }
 
     #[test]
@@ -1416,7 +1419,7 @@ mod tests {
         // Schema declares principal sub-fields as List<String>; scalar
         // JSON (`"AWS": "*"`) is normalized to a singleton list on read
         // so post-apply plan-verify does not see a shape mismatch.
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             principal.get("aws"),
             Some(&Value::Concrete(ConcreteValue::List(vec![
                 Value::Concrete(ConcreteValue::String("*".to_string().into()))
@@ -1424,14 +1427,14 @@ mod tests {
         );
 
         // Effect is the raw AWS-canonical String on read (aws#326).
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             stmt.get("effect"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Deny".to_string().into()
             )))
         );
         // Action scalar is wrapped to singleton list.
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             stmt.get("action"),
             Some(&Value::Concrete(ConcreteValue::List(vec![
                 Value::Concrete(ConcreteValue::String("s3:*".to_string().into()))
@@ -1461,7 +1464,7 @@ mod tests {
         assert!(json.contains("\"MyPolicyId\""));
 
         let roundtripped = iam_policy_json_to_value(&json).expect("ok");
-        assert_eq!(original, roundtripped);
+        carina_core::assert_differ_eq!(original, roundtripped);
     }
 
     #[test]
@@ -1483,7 +1486,7 @@ mod tests {
             panic!("statement should be a Map for single-object form")
         };
         // Effect is the raw AWS-canonical String on read (aws#326).
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             stmt.get("effect"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Allow".to_string().into()
@@ -1513,7 +1516,7 @@ mod tests {
         let Value::Concrete(ConcreteValue::Map(stmt)) = &stmts[0] else {
             panic!()
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             stmt.get("principal"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "*".to_string().into()
@@ -1578,7 +1581,7 @@ mod tests {
         assert!(json.contains("\"aws:TagKeys\""));
 
         let roundtripped = iam_policy_json_to_value(&json).expect("ok");
-        assert_eq!(original, roundtripped);
+        carina_core::assert_differ_eq!(original, roundtripped);
     }
 
     #[test]
@@ -1629,7 +1632,7 @@ mod tests {
         assert!(json.contains("\"aws:PrincipalOrgID\""));
 
         let roundtripped = iam_policy_json_to_value(&json).expect("ok");
-        assert_eq!(original, roundtripped);
+        carina_core::assert_differ_eq!(original, roundtripped);
     }
 
     /// aws#326 contract regression: the read path emits the raw
@@ -1655,7 +1658,7 @@ mod tests {
         };
         // (1) New read contract: raw AWS-canonical `String`, not a
         // down-converted `EnumIdentifier` alias.
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             doc.get("version"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "2012-10-17".to_string().into()
@@ -1668,7 +1671,7 @@ mod tests {
         let Value::Concrete(ConcreteValue::Map(s0)) = &stmts[0] else {
             panic!("expected statement[0] map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             s0.get("effect"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Deny".to_string().into()

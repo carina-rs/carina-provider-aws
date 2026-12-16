@@ -502,19 +502,19 @@ mod tests {
         let Some(Value::Concrete(ConcreteValue::Map(options))) = fields.options() else {
             panic!("expected nested options map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("dns_support"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "enable".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("ipv6_support"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "disable".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("security_group_referencing_support"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "enable".to_string().into()

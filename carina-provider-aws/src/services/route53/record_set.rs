@@ -933,7 +933,7 @@ mod tests {
     fn strips_trailing_dot_on_name() {
         let mut resource = record_set("_abc.example.com.");
         normalize(&mut resource);
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             resource.get_attr("name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "_abc.example.com".to_string().into()
@@ -945,7 +945,7 @@ mod tests {
     fn leaves_name_without_trailing_dot_untouched() {
         let mut resource = record_set("_abc.example.com");
         normalize(&mut resource);
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             resource.get_attr("name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "_abc.example.com".to_string().into()
@@ -1039,7 +1039,7 @@ mod tests {
         let Some(Value::Concrete(ConcreteValue::Map(out))) = r.get_attr("alias_target") else {
             panic!("expected alias_target map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             out.get("dns_name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "dualstack.elb.amazonaws.com".to_string().into()

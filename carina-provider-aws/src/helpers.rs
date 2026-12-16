@@ -587,7 +587,7 @@ pub struct UpdateResource {
 /// Decoders may transform values, but cannot erase the removal variant.
 /// `Unchanged` carries the prior-state snapshot value; `Unchanged(None)` means
 /// the attribute is absent from both the prior state and the patch.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) enum AttributeChange<T> {
     Set(T),
     Removed,
@@ -923,7 +923,7 @@ mod tests {
                 == "aws.ec2.Vpc.secret.token")
         );
         assert!(resource.materialized_attributes().is_empty());
-        assert_eq!(resource.get_attr("cidr_block").unwrap(), Some(&cidr));
+        carina_core::assert_differ_eq!(resource.get_attr("cidr_block").unwrap(), Some(&cidr));
         assert_eq!(resource.materialized_attributes().len(), 1);
 
         let replacement = Value::Concrete(ConcreteValue::String("new-secret".into()));
@@ -943,11 +943,11 @@ mod tests {
         ] {
             let resource = UpdateResource::new(&from, &UpdatePatch { ops: vec![op] });
             assert_eq!(resource.materialized_attributes().len(), 1);
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 resource.materialized_attributes().get("token"),
                 Some(&replacement)
             );
-            assert_eq!(resource.get_attr("token").unwrap(), Some(&replacement));
+            carina_core::assert_differ_eq!(resource.get_attr("token").unwrap(), Some(&replacement));
         }
         let resource = UpdateResource::new(
             &from,
@@ -1026,19 +1026,19 @@ mod tests {
             to.get_attr("cidr_block").unwrap().is_none(),
             "Remove op should drop the key"
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             to.get_attr("instance_tenancy").unwrap(),
             Some(&Value::Concrete(ConcreteValue::String("default".into()))),
             "Add op should insert the new value"
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             to.get_attr("write_only_token").unwrap(),
             Some(&Value::Concrete(ConcreteValue::String("secret".into()))),
             "Reassert op should insert the sent write-only value"
         );
         match to.get_attr("tags").unwrap() {
             Some(Value::Concrete(ConcreteValue::Map(m))) => {
-                assert_eq!(
+                carina_core::assert_differ_eq!(
                     m.get("Name"),
                     Some(&Value::Concrete(ConcreteValue::String("new".into())))
                 );

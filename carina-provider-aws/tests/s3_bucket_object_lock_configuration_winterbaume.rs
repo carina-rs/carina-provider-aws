@@ -286,7 +286,7 @@ fn assert_retention(state: &SnapshotState, mode: &str, period_name: &str, period
     else {
         panic!("default_retention should contain retention_period: {default_retention:?}");
     };
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         retention_period.get(period_name),
         Some(&int(period).to_snapshot())
     );

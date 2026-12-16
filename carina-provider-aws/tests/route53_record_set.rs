@@ -299,7 +299,7 @@ async fn route53_aws_probe_dns_canonicalization_preserves_label_octets_and_is_id
             normalize(record("A", &["185.199.108.153"]).with_attribute("name", string(name)))
                 .await
                 .unwrap();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             normalized.get_attr("name"),
             Some(&string(expected)),
             "{name}"
@@ -310,7 +310,7 @@ async fn route53_aws_probe_dns_canonicalization_preserves_label_octets_and_is_id
         )
         .await
         .unwrap();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             repeated.get_attr("name"),
             normalized.get_attr("name"),
             "canonicalization must be idempotent"
@@ -326,7 +326,7 @@ async fn route53_txt_aws_probe_accepts_exact_chunk_spellings() {
         let normalized = normalize(record("TXT", &[value]))
             .await
             .unwrap_or_else(|error| panic!("{value:?}: {error}"));
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             normalized.get_attr("resource_records"),
             Some(&list(&[value]))
         );
@@ -457,7 +457,7 @@ async fn route53_cname_and_ptr_rdata_accept_the_root_name_verbatim() {
     let mut errors = Vec::new();
     for record_type in ["CNAME", "PTR"] {
         match normalize(record(record_type, &["."])).await {
-            Ok(normalized) => assert_eq!(
+            Ok(normalized) => carina_core::assert_differ_eq!(
                 normalized.get_attr("resource_records"),
                 Some(&list(&["."])),
                 "{record_type} must preserve the root value"
@@ -602,7 +602,7 @@ async fn route53_unknown_and_deferred_leaves_remain_opaque() {
             Value::Concrete(ConcreteValue::List(vec![opaque.clone()])),
         );
         let normalized = normalize(resource).await.unwrap();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             normalized.get_attr("resource_records"),
             Some(&Value::Concrete(ConcreteValue::List(vec![opaque])))
         );

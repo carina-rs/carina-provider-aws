@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use carina_core::provider::{AppliedIdentifier, ReadOutcome};
 use carina_core::provider::{ProviderError, ProviderResult};
 use carina_core::resource::{
-    AbsoluteBindingAddress, ConcreteValue, NoPlaceholder, Resource, ResourceId, SnapshotState,
-    SnapshotValue, Value,
+    AbsoluteBindingAddress, ConcreteValue, DifferEq, NoPlaceholder, Resource, ResourceId,
+    SnapshotState, SnapshotValue, Value,
 };
 use carina_core::schema::CompiledResourceSchema;
 
@@ -255,7 +255,11 @@ impl AwsProvider {
         let tags = tags.into_inner();
         let desired_account_name =
             Value::Concrete(ConcreteValue::String(account_name.clone().into()));
-        if from.attributes.get("account_name") != Some(&desired_account_name) {
+        if !from
+            .attributes
+            .get("account_name")
+            .differ_eq(&Some(&desired_account_name))
+        {
             let organization = self
                 .organizations_client
                 .describe_organization()

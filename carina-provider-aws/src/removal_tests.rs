@@ -221,14 +221,14 @@ fn typed_changes_preserve_removal_and_lazy_snapshot_inputs() {
         to.attribute_change("instance_tenancy").unwrap(),
         AttributeChange::Unchanged(None)
     ));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         to.materialized_attributes(),
         HashMap::from([("enable_dns_support".into(), boolean(true))])
     );
     let inputs = to.snapshot_input_attributes(crate::test_resource_schema("ec2.Vpc"));
     assert!(!inputs.contains_key("enable_dns_hostnames"));
     assert!(!inputs.contains_key("tags"));
-    assert_eq!(inputs.get("cidr_block"), from.attributes.get("cidr_block"));
+    carina_core::assert_differ_eq!(inputs.get("cidr_block"), from.attributes.get("cidr_block"));
     assert!(matches!(
         to.attribute_change("enable_dns_support").unwrap(),
         AttributeChange::Set(Some(_))

@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn empty_filter_is_preserved_on_read() {
         let empty = ReplicationRuleFilter::builder().build();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             filter_to_value(&empty),
             Value::Concrete(ConcreteValue::Map(IndexMap::new()))
         );
@@ -750,7 +750,7 @@ mod tests {
         else {
             panic!("expected delete marker map");
         };
-        assert_eq!(delete_marker.get("status"), Some(&str_val("Disabled")));
+        carina_core::assert_differ_eq!(delete_marker.get("status"), Some(&str_val("Disabled")));
     }
 
     #[test]
@@ -797,7 +797,7 @@ mod tests {
         let Value::Concrete(ConcreteValue::Map(m)) = value else {
             panic!("expected map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             m.get("priority"),
             Some(&Value::Concrete(ConcreteValue::Int(0)))
         );
@@ -819,7 +819,7 @@ mod tests {
         let Value::Concrete(ConcreteValue::Map(m)) = value else {
             panic!("expected map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             m.get("priority"),
             Some(&Value::Concrete(ConcreteValue::Int(3)))
         );
@@ -846,20 +846,20 @@ mod tests {
         let Value::Concrete(ConcreteValue::Map(read)) = rule_to_value(&built) else {
             panic!("expected rule map");
         };
-        assert_eq!(read.get("id"), Some(&str_val("")));
-        assert_eq!(
+        carina_core::assert_differ_eq!(read.get("id"), Some(&str_val("")));
+        carina_core::assert_differ_eq!(
             read.get("priority"),
             Some(&Value::Concrete(ConcreteValue::Int(0)))
         );
         let Some(Value::Concrete(ConcreteValue::Map(filter))) = read.get("filter") else {
             panic!("expected filter map");
         };
-        assert_eq!(filter.get("prefix"), Some(&str_val("")));
+        carina_core::assert_differ_eq!(filter.get("prefix"), Some(&str_val("")));
         let Some(Value::Concrete(ConcreteValue::Map(delete_marker))) =
             read.get("delete_marker_replication")
         else {
             panic!("expected delete-marker map");
         };
-        assert_eq!(delete_marker.get("status"), Some(&str_val("Disabled")));
+        carina_core::assert_differ_eq!(delete_marker.get("status"), Some(&str_val("Disabled")));
     }
 }

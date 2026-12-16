@@ -344,25 +344,25 @@ mod tests {
         let resp = describe_user_full();
         let attrs = extract_attributes(&resp);
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             attrs.get("user_id"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "37846ac8-4021-705b-1bf2-26861723348f".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             attrs.get("identity_store_id"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "d-9567916d09".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             attrs.get("user_name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "gosukenator@gmail.com".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             attrs.get("display_name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Gosuke Miyashita".to_string().into()
@@ -378,19 +378,19 @@ mod tests {
         let Some(Value::Concrete(ConcreteValue::Map(name))) = attrs.get("name") else {
             panic!("expected name map, got {:?}", attrs.get("name"));
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             name.get("formatted"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Gosuke Miyashita".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             name.get("family_name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Miyashita".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             name.get("given_name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Gosuke".to_string().into()
@@ -410,7 +410,7 @@ mod tests {
             panic!("expected emails list, got {:?}", attrs.get("emails"));
         };
         assert_eq!(emails.len(), 1);
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             emails[0],
             Value::Concrete(ConcreteValue::String(
                 "gosukenator@gmail.com".to_string().into()
@@ -430,13 +430,13 @@ mod tests {
             .unwrap();
         let attrs = extract_attributes(&resp);
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             attrs.get("user_id"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "uid-min".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             attrs.get("identity_store_id"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "d-min".to_string().into()
@@ -466,7 +466,7 @@ mod tests {
             panic!("expected name map, got {:?}", attrs.get("name"));
         };
         assert_eq!(name.len(), 1);
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             name.get("given_name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "Gosuke".to_string().into()

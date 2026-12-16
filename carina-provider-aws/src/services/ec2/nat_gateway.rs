@@ -526,7 +526,7 @@ mod pending_tests {
         let Value::Concrete(ConcreteValue::Map(fields)) = &items[0] else {
             panic!("availability-zone address must be a map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             fields.get("availability_zone"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "ap-northeast-1a".into()

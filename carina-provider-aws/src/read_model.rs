@@ -909,6 +909,6 @@ mod tests {
         validate_read_attributes("acm.Certificate", &schema, &mut attributes)
             .expect("AWS-returned values must not be rejected by the pinned schema");
 
-        assert_eq!(attributes.get("key_algorithm"), Some(&future_value));
+        carina_core::assert_differ_eq!(attributes.get("key_algorithm"), Some(&future_value));
     }
 }

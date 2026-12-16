@@ -343,15 +343,15 @@ mod tests {
         let Value::Concrete(ConcreteValue::Map(read)) = rule_to_value(&rule) else {
             panic!("expected rule map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             read.get("id"),
             Some(&Value::Concrete(ConcreteValue::String("".into())))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             read.get("allowed_headers"),
             Some(&Value::Concrete(ConcreteValue::List(Vec::new())))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             read.get("expose_headers"),
             Some(&Value::Concrete(ConcreteValue::List(Vec::new())))
         );

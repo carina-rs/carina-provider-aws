@@ -37,19 +37,19 @@ fn test_extract_ec2_vpc_attributes() {
     let fields = AwsProvider::extract_ec2_vpc_attributes(&vpc);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("vpc-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.cidr_block(),
         Some(&Value::Concrete(ConcreteValue::String(
             "10.0.0.0/16".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.instance_tenancy(),
         Some(&Value::Concrete(ConcreteValue::String(
             "default".to_string().into()
@@ -80,31 +80,31 @@ fn test_extract_ec2_subnet_attributes() {
     let fields = AwsProvider::extract_ec2_subnet_attributes(&subnet);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("subnet-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.subnet_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "subnet-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.cidr_block(),
         Some(&Value::Concrete(ConcreteValue::String(
             "10.0.1.0/24".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.availability_zone(),
         Some(&Value::Concrete(ConcreteValue::String(
             "ap-northeast-1a".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.map_public_ip_on_launch(),
         Some(&Value::Concrete(ConcreteValue::Bool(false)))
     );
@@ -145,17 +145,17 @@ fn test_extract_ec2_subnet_attributes_with_private_dns_name_options() {
         .expect("private_dns_name_options_on_launch should be present");
 
     if let Value::Concrete(ConcreteValue::Map(fields)) = dns_value {
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             fields.get("hostname_type"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "ip-name".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             fields.get("enable_resource_name_dns_a_record"),
             Some(&Value::Concrete(ConcreteValue::Bool(true)))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             fields.get("enable_resource_name_dns_aaaa_record"),
             Some(&Value::Concrete(ConcreteValue::Bool(false)))
         );
@@ -177,7 +177,7 @@ fn test_extract_ec2_internet_gateway_attributes() {
     let fields = AwsProvider::extract_ec2_internet_gateway_attributes(&igw);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("igw-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.internet_gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "igw-12345678".to_string().into()
@@ -205,13 +205,13 @@ fn test_extract_ec2_route_table_attributes() {
     let fields = AwsProvider::extract_ec2_route_table_attributes(&rt);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("rtb-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.route_table_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "rtb-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
@@ -239,13 +239,13 @@ fn test_extract_ec2_route_attributes() {
     let identifier = fields.applied_identifier().clone();
     // Route extraction returns None (no single identifier)
     assert_eq!(identifier, None);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.destination_cidr_block(),
         Some(&Value::Concrete(ConcreteValue::String(
             "0.0.0.0/0".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "igw-12345678".to_string().into()
@@ -260,13 +260,13 @@ fn test_extract_ec2_route_attributes_with_nat_gateway() {
         .nat_gateway_id("nat-12345678")
         .build();
     let fields = AwsProvider::extract_ec2_route_attributes(&route);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.destination_cidr_block(),
         Some(&Value::Concrete(ConcreteValue::String(
             "10.0.0.0/8".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.nat_gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "nat-12345678".to_string().into()
@@ -282,7 +282,7 @@ fn test_extract_ec2_route_attributes_ignores_unsupported() {
         .transit_gateway_id("tgw-12345678")
         .build();
     let fields = AwsProvider::extract_ec2_route_attributes(&route);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.destination_cidr_block(),
         Some(&Value::Concrete(ConcreteValue::String(
             "172.16.0.0/12".to_string().into()
@@ -303,25 +303,25 @@ fn test_extract_ec2_security_group_attributes() {
     let fields = AwsProvider::extract_ec2_security_group_attributes(&sg);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("sg-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.group_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "sg-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.group_name(),
         Some(&Value::Concrete(ConcreteValue::String(
             "test-sg".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.description(),
         Some(&Value::Concrete(ConcreteValue::String(
             "Test security group".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
@@ -352,33 +352,33 @@ fn test_extract_ec2_security_group_ingress_attributes() {
     let fields = AwsProvider::extract_ec2_security_group_ingress_attributes(&rule);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("sgr-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.security_group_rule_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "sgr-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.group_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "sg-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.ip_protocol(),
         Some(&Value::Concrete(ConcreteValue::String(
             "tcp".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.from_port(),
         Some(&Value::Concrete(ConcreteValue::Int(443)))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.to_port(),
         Some(&Value::Concrete(ConcreteValue::Int(443)))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.description(),
         Some(&Value::Concrete(ConcreteValue::String(
             "HTTPS".to_string().into()
@@ -397,7 +397,7 @@ fn test_extract_ec2_security_group_ingress_attributes_with_prefix_list() {
         .prefix_list_id("pl-12345678")
         .build();
     let fields = AwsProvider::extract_ec2_security_group_ingress_attributes(&rule);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.source_prefix_list_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "pl-12345678".to_string().into()
@@ -419,23 +419,23 @@ fn test_extract_ec2_security_group_egress_attributes() {
     let fields = AwsProvider::extract_ec2_security_group_egress_attributes(&rule);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("sgr-87654321".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.group_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "sg-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.ip_protocol(),
         Some(&Value::Concrete(ConcreteValue::String(
             "-1".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.from_port(),
         Some(&Value::Concrete(ConcreteValue::Int(0)))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.to_port(),
         Some(&Value::Concrete(ConcreteValue::Int(0)))
     );
@@ -452,7 +452,7 @@ fn test_extract_ec2_security_group_egress_attributes_with_prefix_list() {
         .prefix_list_id("pl-87654321")
         .build();
     let fields = AwsProvider::extract_ec2_security_group_egress_attributes(&rule);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.destination_prefix_list_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "pl-87654321".to_string().into()
@@ -471,7 +471,7 @@ fn test_extract_ec2_security_group_egress_attributes_with_ipv6() {
         .cidr_ipv6("::/0")
         .build();
     let fields = AwsProvider::extract_ec2_security_group_egress_attributes(&rule);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.cidr_ipv6(),
         Some(&Value::Concrete(ConcreteValue::String(
             "::/0".to_string().into()
@@ -523,13 +523,13 @@ fn test_route_table_routes_extraction() {
 
     assert_eq!(routes_list.len(), 2);
     if let Value::Concrete(ConcreteValue::Map(ref map)) = routes_list[0] {
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             map.get("destination"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "10.0.0.0/16".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             map.get("gateway_id"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "local".to_string().into()
@@ -537,13 +537,13 @@ fn test_route_table_routes_extraction() {
         );
     }
     if let Value::Concrete(ConcreteValue::Map(ref map)) = routes_list[1] {
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             map.get("destination"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "0.0.0.0/0".to_string().into()
             )))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             map.get("gateway_id"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "igw-12345678".to_string().into()
@@ -587,7 +587,7 @@ fn test_internet_gateway_attachment_extraction() {
         );
     }
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         manual_attributes.get("vpc_id"),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
@@ -628,7 +628,7 @@ fn test_extract_ec2_subnet_attributes_map_public_ip_true() {
     let fields = AwsProvider::extract_ec2_subnet_attributes(&subnet);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("subnet-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.map_public_ip_on_launch(),
         Some(&Value::Concrete(ConcreteValue::Bool(true)))
     );
@@ -649,7 +649,7 @@ async fn test_subnet_availability_zone_survives_normalize_desired() {
         .await
         .expect("desired normalization should succeed");
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resources[0].get_attr("availability_zone"),
         Some(&Value::Concrete(ConcreteValue::String(
             "ap-northeast-1a".to_string().into()
@@ -736,19 +736,19 @@ fn test_extract_ec2_eip_attributes() {
     let fields = AwsProvider::extract_ec2_eip_attributes(&addr);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("eipalloc-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.allocation_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "eipalloc-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.domain(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.public_ip(),
         Some(&Value::Concrete(ConcreteValue::String(
             "203.0.113.1".to_string().into()
@@ -781,25 +781,25 @@ fn test_extract_ec2_nat_gateway_attributes() {
     let fields = AwsProvider::extract_ec2_nat_gateway_attributes(&ngw);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("nat-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.nat_gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "nat-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.subnet_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "subnet-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.connectivity_type(),
         Some(&Value::Concrete(ConcreteValue::String(
             "public".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.allocation_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "eipalloc-12345678".to_string().into()
@@ -825,14 +825,14 @@ fn test_extract_ec2_nat_gateway_attributes_private() {
     let fields = AwsProvider::extract_ec2_nat_gateway_attributes(&ngw);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("nat-87654321".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.connectivity_type(),
         Some(&Value::Concrete(ConcreteValue::String(
             "private".to_string().into()
         )))
     );
     // Private NAT gateways don't have allocation_id
-    assert_eq!(fields.allocation_id(), None);
+    carina_core::assert_differ_eq!(fields.allocation_id(), None);
 }
 
 // --- extract_ec2_vpc_endpoint_attributes tests ---
@@ -854,41 +854,41 @@ fn test_extract_ec2_vpc_endpoint_attributes() {
     let fields = AwsProvider::extract_ec2_vpc_endpoint_attributes(&endpoint);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("vpce-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_endpoint_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpce-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_endpoint_type(),
         Some(&Value::Concrete(ConcreteValue::String(
             "Gateway".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.service_name(),
         Some(&Value::Concrete(ConcreteValue::String(
             "com.amazonaws.ap-northeast-1.s3".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.private_dns_enabled(),
         Some(&Value::Concrete(ConcreteValue::Bool(false)))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.route_table_ids(),
         Some(&Value::Concrete(ConcreteValue::List(vec![
             Value::Concrete(ConcreteValue::String("rtb-12345678".to_string().into()))
         ])))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.security_group_ids(),
         Some(&Value::Concrete(ConcreteValue::List(vec![
             Value::Concrete(ConcreteValue::String("sg-12345678".to_string().into()))
@@ -921,17 +921,17 @@ fn test_extract_ec2_vpc_endpoint_attributes_interface() {
     let fields = AwsProvider::extract_ec2_vpc_endpoint_attributes(&endpoint);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("vpce-99999999".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_endpoint_type(),
         Some(&Value::Concrete(ConcreteValue::String(
             "Interface".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.private_dns_enabled(),
         Some(&Value::Concrete(ConcreteValue::Bool(true)))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.subnet_ids(),
         Some(&Value::Concrete(ConcreteValue::List(vec![
             Value::Concrete(ConcreteValue::String("subnet-12345678".to_string().into()))
@@ -955,31 +955,31 @@ fn test_extract_ec2_flow_log_attributes() {
     let fields = AwsProvider::extract_ec2_flow_log_attributes(&fl);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("fl-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.flow_log_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "fl-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.traffic_type(),
         Some(&Value::Concrete(ConcreteValue::String(
             "ALL".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.log_destination_type(),
         Some(&Value::Concrete(ConcreteValue::String(
             "s3".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.log_destination(),
         Some(&Value::Concrete(ConcreteValue::String(
             "arn:aws:s3:::my-bucket".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.max_aggregation_interval(),
         Some(&Value::Concrete(ConcreteValue::Int(600)))
     );
@@ -1007,13 +1007,13 @@ fn test_extract_ec2_flow_log_attributes_cloudwatch() {
     let fields = AwsProvider::extract_ec2_flow_log_attributes(&fl);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("fl-87654321".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.log_group_name(),
         Some(&Value::Concrete(ConcreteValue::String(
             "/aws/vpc/flow-logs".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.deliver_logs_permission_arn(),
         Some(&Value::Concrete(ConcreteValue::String(
             "arn:aws:iam::123456789012:role/flow-log-role"
@@ -1035,19 +1035,19 @@ fn test_extract_ec2_vpn_gateway_attributes() {
     let fields = AwsProvider::extract_ec2_vpn_gateway_attributes(&vgw);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("vgw-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpn_gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vgw-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.r#type(),
         Some(&Value::Concrete(ConcreteValue::String(
             "ipsec.1".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.amazon_side_asn(),
         Some(&Value::Concrete(ConcreteValue::Int(64512)))
     );
@@ -1082,19 +1082,19 @@ fn test_extract_iam_role_attributes() {
     let fields = AwsProvider::extract_iam_role_attributes(&role);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("test-role".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.role_name(),
         Some(&Value::Concrete(ConcreteValue::String(
             "test-role".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.role_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "AROAEXAMPLE12345".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.arn(),
         Some(&Value::Concrete(ConcreteValue::String(
             "arn:aws:iam::123456789012:role/test-role"
@@ -1102,19 +1102,19 @@ fn test_extract_iam_role_attributes() {
                 .into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.path(),
         Some(&Value::Concrete(ConcreteValue::String(
             "/".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.description(),
         Some(&Value::Concrete(ConcreteValue::String(
             "Test role".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.max_session_duration(),
         Some(&Value::Concrete(ConcreteValue::Int(7200)))
     );
@@ -1123,7 +1123,7 @@ fn test_extract_iam_role_attributes() {
     let policy_doc = fields
         .assume_role_policy_document()
         .expect("assume_role_policy_document should be present");
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         policy_doc,
         &Value::Concrete(ConcreteValue::String(
             "%7B%22Version%22%3A%222012-10-17%22%2C%22Statement%22%3A%5B%7B%22Effect%22%3A%22Allow%22%2C%22Principal%22%3A%7B%22Service%22%3A%22ec2.amazonaws.com%22%7D%2C%22Action%22%3A%22sts%3AAssumeRole%22%7D%5D%7D"
@@ -1148,8 +1148,8 @@ fn test_extract_iam_role_attributes_minimal() {
     let fields = AwsProvider::extract_iam_role_attributes(&role);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("minimal-role".to_string()));
-    assert_eq!(fields.description(), None);
-    assert_eq!(fields.max_session_duration(), None);
+    carina_core::assert_differ_eq!(fields.description(), None);
+    carina_core::assert_differ_eq!(fields.max_session_duration(), None);
 }
 
 // --- extract_ec2_transit_gateway_attributes tests ---
@@ -1178,13 +1178,13 @@ fn test_extract_ec2_transit_gateway_attributes() {
     let fields = AwsProvider::extract_ec2_transit_gateway_attributes(&tgw);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("tgw-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.transit_gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "tgw-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.description(),
         Some(&Value::Concrete(ConcreteValue::String(
             "Test TGW".to_string().into()
@@ -1193,23 +1193,23 @@ fn test_extract_ec2_transit_gateway_attributes() {
     let Some(Value::Concrete(ConcreteValue::Map(options))) = fields.options() else {
         panic!("expected nested options map");
     };
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         options.get("amazon_side_asn"),
         Some(&Value::Concrete(ConcreteValue::Int(64512)))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         options.get("auto_accept_shared_attachments"),
         Some(&Value::Concrete(ConcreteValue::String(
             "enable".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         options.get("dns_support"),
         Some(&Value::Concrete(ConcreteValue::String(
             "enable".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         options.get("vpn_ecmp_support"),
         Some(&Value::Concrete(ConcreteValue::String(
             "enable".to_string().into()
@@ -1239,25 +1239,25 @@ fn test_extract_ec2_transit_gateway_attachment_attributes() {
     let fields = AwsProvider::extract_ec2_transit_gateway_attachment_attributes(&att);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("tgw-attach-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.transit_gateway_attachment_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "tgw-attach-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.transit_gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "tgw-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.subnet_ids(),
         Some(&Value::Concrete(ConcreteValue::List(vec![
             Value::Concrete(ConcreteValue::String("subnet-12345678".to_string().into())),
@@ -1294,25 +1294,25 @@ fn test_extract_ec2_vpc_peering_connection_attributes() {
     let fields = AwsProvider::extract_ec2_vpc_peering_connection_attributes(&pcx);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("pcx-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_peering_connection_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "pcx-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-11111111".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.peer_vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-22222222".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.peer_owner_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "123456789012".to_string().into()
@@ -1345,13 +1345,13 @@ fn test_extract_ec2_egress_only_internet_gateway_attributes() {
     let fields = AwsProvider::extract_ec2_egress_only_internet_gateway_attributes(&eigw);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("eigw-12345678".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.egress_only_internet_gateway_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "eigw-12345678".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.vpc_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "vpc-12345678".to_string().into()
@@ -1382,13 +1382,13 @@ fn test_extract_organizations_organization_attributes() {
     let fields = AwsProvider::extract_organizations_organization_attributes(&org);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("o-abc123".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "o-abc123".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.arn(),
         Some(&Value::Concrete(ConcreteValue::String(
             "arn:aws:organizations::123456789012:organization/o-abc123"
@@ -1396,19 +1396,19 @@ fn test_extract_organizations_organization_attributes() {
                 .into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.feature_set(),
         Some(&Value::Concrete(ConcreteValue::String(
             "ALL".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.master_account_id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "123456789012".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.master_account_arn(),
         Some(&Value::Concrete(ConcreteValue::String(
             "arn:aws:organizations::123456789012:account/o-abc123/123456789012"
@@ -1416,7 +1416,7 @@ fn test_extract_organizations_organization_attributes() {
                 .into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.master_account_email(),
         Some(&Value::Concrete(ConcreteValue::String(
             "admin@example.com".to_string().into()
@@ -1433,7 +1433,7 @@ fn test_extract_organizations_organization_attributes_consolidated_billing() {
     let fields = AwsProvider::extract_organizations_organization_attributes(&org);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("o-xyz789".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.feature_set(),
         Some(&Value::Concrete(ConcreteValue::String(
             "CONSOLIDATED_BILLING".to_string().into()
@@ -1490,13 +1490,13 @@ fn test_extract_organizations_account_attributes() {
     let fields = AwsProvider::extract_organizations_account_attributes(&account);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("123456789012".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.id(),
         Some(&Value::Concrete(ConcreteValue::String(
             "123456789012".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.arn(),
         Some(&Value::Concrete(ConcreteValue::String(
             "arn:aws:organizations::111111111111:account/o-abc123/123456789012"
@@ -1504,25 +1504,25 @@ fn test_extract_organizations_account_attributes() {
                 .into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.name(),
         Some(&Value::Concrete(ConcreteValue::String(
             "production".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.email(),
         Some(&Value::Concrete(ConcreteValue::String(
             "prod@example.com".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.status(),
         Some(&Value::Concrete(ConcreteValue::String(
             "ACTIVE".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.joined_method(),
         Some(&Value::Concrete(ConcreteValue::String(
             "CREATED".to_string().into()
@@ -1553,13 +1553,13 @@ fn test_extract_organizations_account_attributes_suspended() {
     let fields = AwsProvider::extract_organizations_account_attributes(&account);
     let identifier = fields.applied_identifier().clone();
     assert_eq!(identifier, Some("999999999999".to_string()));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.status(),
         Some(&Value::Concrete(ConcreteValue::String(
             "SUSPENDED".to_string().into()
         )))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         fields.joined_method(),
         Some(&Value::Concrete(ConcreteValue::String(
             "INVITED".to_string().into()
