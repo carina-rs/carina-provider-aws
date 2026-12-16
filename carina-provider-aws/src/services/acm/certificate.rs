@@ -1118,7 +1118,7 @@ mod tests {
                 .build();
             assert_eq!(cert.key_algorithm().unwrap().as_str(), read);
             let fields = certificate_detail_read_fields(&cert);
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 fields.extracted.key_algorithm(),
                 Some(&Value::Concrete(ConcreteValue::String(expected.into()),)),
                 "read spelling {read}"
@@ -1144,14 +1144,14 @@ mod tests {
             carina_plugin_sdk::NativeDesiredNormalization::from_core(&mut resource).unwrap();
         normalize_acm_certificate_inputs(&mut desired.view()).unwrap();
         desired.finish().unwrap();
-        assert_eq!(resource.get_attr("subject_alternative_names"), None);
+        carina_core::assert_differ_eq!(resource.get_attr("subject_alternative_names"), None);
 
         let domain_name = Value::Concrete(ConcreteValue::String("Example.COM.".into()));
         let returned = Value::Concrete(ConcreteValue::List(vec![
             Value::Concrete(ConcreteValue::String("EXAMPLE.com".into())),
             Value::Concrete(ConcreteValue::String("www.example.com.".into())),
         ]));
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             canonicalize_acm_subject_alternative_names(Some(&domain_name), Some(returned)),
             Value::Concrete(ConcreteValue::List(vec![Value::Concrete(
                 ConcreteValue::String("www.example.com".into()),
@@ -1201,7 +1201,7 @@ mod tests {
             if let Some(value) = normalized {
                 sans_type.validate(value).unwrap();
             }
-            assert_eq!(normalized, expected.as_ref());
+            carina_core::assert_differ_eq!(normalized, expected.as_ref());
         }
     }
 
@@ -1246,7 +1246,7 @@ mod tests {
 
         let fields = certificate_detail_read_fields(&cert);
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             fields.extracted.certificate_arn(),
             Some(&Value::Concrete(ConcreteValue::String(
                 "arn:aws:acm:us-east-1:111:certificate/abc"
@@ -1258,7 +1258,7 @@ mod tests {
         );
         // status must still be published (the wait predicate relies on
         // it; this guards against a regression that breaks the wait).
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             fields.extracted.status(),
             Some(&Value::Concrete(ConcreteValue::String(
                 "ISSUED".to_string().into()
@@ -1284,7 +1284,7 @@ mod tests {
         let Some(Value::Concrete(ConcreteValue::Map(options))) = fields.options.as_ref() else {
             panic!("expected nested options map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("certificate_transparency_logging_preference"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "ENABLED".to_string().into()
@@ -1308,7 +1308,7 @@ mod tests {
         let Some(Value::Concrete(ConcreteValue::Map(options))) = fields.options.as_ref() else {
             panic!("expected nested options map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("export"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "ENABLED".to_string().into()
@@ -1333,7 +1333,7 @@ mod tests {
         let Some(Value::Concrete(ConcreteValue::Map(options))) = fields.options.as_ref() else {
             panic!("expected nested options map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("export"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "DISABLED".to_string().into()

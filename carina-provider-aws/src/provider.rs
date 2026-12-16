@@ -5455,7 +5455,7 @@ mod pending_operation_tests {
         .await
         .expect("pending create should settle");
 
-        assert_eq!(outcome.into_output(), expected);
+        carina_core::assert_differ_eq!(outcome.into_output(), expected);
     }
 
     #[tokio::test]

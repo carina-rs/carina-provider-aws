@@ -2550,7 +2550,7 @@ async fn create_read_back_permanent_error_finishes_partial_after_mutation_poll()
         panic!("permanent read error must immediately finish partial: {step:?}")
     };
     assert_eq!(state.identifier().as_str(), NAT_GATEWAY_ID);
-    assert_eq!(state._attributes, resource.resolved_attributes());
+    carina_core::assert_differ_eq!(state._attributes, resource.resolved_attributes());
     let schema =
         carina_provider_aws::schemas::generated::ec2::nat_gateway::ec2_nat_gateway_config().schema;
     let mut expected = schema.attributes().keys().cloned().collect::<Vec<_>>();
@@ -2899,11 +2899,11 @@ async fn read_back_final_attempt_returns_partial_with_exact_missing_attributes()
                 panic!("final attempt must be terminal: {step:?}")
             };
             assert_eq!(state.identifier().as_str(), ACM_CERTIFICATE_ARN);
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 state._attributes.get("certificate_arn"),
                 Some(&string(ACM_CERTIFICATE_ARN))
             );
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 state._attributes.get("domain_name"),
                 Some(&string("example.com"))
             );
@@ -2945,7 +2945,7 @@ fn assert_permanent_read_back_partial(step: TestCreateStep, resource: &Resource,
     };
     assert_eq!(state.identifier().as_str(), ACM_CERTIFICATE_ARN);
     for (name, value) in resource.resolved_attributes() {
-        assert_eq!(state._attributes.get(&name), Some(&value), "{name}");
+        carina_core::assert_differ_eq!(state._attributes.get(&name), Some(&value), "{name}");
     }
     let schema =
         carina_provider_aws::schemas::generated::acm::certificate::acm_certificate_config().schema;
@@ -3189,8 +3189,8 @@ async fn permanent_update_read_back_error_finishes_partial_on_initial_step_and_p
             panic!("expected partial update")
         };
         assert_eq!(state.identifier(), &identifier);
-        assert_eq!(state.attributes().get("tags"), Some(&tags.to_snapshot()));
-        assert_eq!(
+        carina_core::assert_differ_eq!(state.attributes().get("tags"), Some(&tags.to_snapshot()));
+        carina_core::assert_differ_eq!(
             state.attributes().get("domain_name"),
             from.attributes.get("domain_name"),
             "partial updates must retain unused historical snapshots, including secret hashes"
@@ -3434,11 +3434,11 @@ async fn resume_read_back_final_attempt_is_partial_with_exact_missing_attributes
         panic!("expected partial resume: {step:?}")
     };
     assert_eq!(identifier.as_str(), ACM_CERTIFICATE_ARN);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         attributes.get("certificate_arn"),
         Some(&string(ACM_CERTIFICATE_ARN))
     );
-    assert_eq!(attributes.get("domain_name"), Some(&string("example.com")));
+    carina_core::assert_differ_eq!(attributes.get("domain_name"), Some(&string("example.com")));
     assert_eq!(missing_attributes, ["domain_validation_options"]);
     assert!(reason.contains("domain_validation_options"));
     assert!(attributes.contains_key("status"));
@@ -3875,8 +3875,11 @@ async fn acm_final_partial_after_poll_retains_request_and_arn() {
                 };
                 state._attributes
             };
-            assert_eq!(attributes.get("domain_name"), Some(&string("example.com")));
-            assert_eq!(
+            carina_core::assert_differ_eq!(
+                attributes.get("domain_name"),
+                Some(&string("example.com"))
+            );
+            carina_core::assert_differ_eq!(
                 attributes.get("certificate_arn"),
                 Some(&string(ACM_CERTIFICATE_ARN))
             );

@@ -241,12 +241,12 @@ async fn wasm_guest_enforces_ec2_rules_and_preserves_deferred_leaves() {
         .normalize_desired(&mut resources)
         .await
         .expect("deferred values and the other provider must pass unchanged");
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resources[0].get_attr("max_aggregation_interval"),
         Some(&interval)
     );
-    assert_eq!(resources[0].get_attr("traffic_type"), Some(&traffic));
-    assert_eq!(
+    carina_core::assert_differ_eq!(resources[0].get_attr("traffic_type"), Some(&traffic));
+    carina_core::assert_differ_eq!(
         resources[1].get_attr("instance_tenancy"),
         Some(&string("host"))
     );
@@ -289,7 +289,7 @@ async fn wasm_guest_normalizes_mixed_leaves_restores_deferred_values_and_maps_er
         .await
         .expect("normalize through host projection, guest view and host restoration");
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resources[0].get_attr("subject_alternative_names"),
         Some(&Value::Concrete(ConcreteValue::List(vec![
             private_san,
@@ -298,11 +298,11 @@ async fn wasm_guest_normalizes_mixed_leaves_restores_deferred_values_and_maps_er
             string("api.example.com"),
         ])))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resources[1].get_attr("name"),
         Some(&string("www.example.com"))
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resources[1].get_attr("alias_target"),
         Some(&map([
             ("dns_name", string("lb.example.com")),
@@ -335,7 +335,7 @@ async fn wasm_guest_normalizes_mixed_leaves_restores_deferred_values_and_maps_er
         wire_error.message.contains("subnet_id is required"),
         "{wire_error:?}"
     );
-    assert_eq!(invalid[0].attributes, original);
+    carina_core::assert_differ_eq!(invalid[0].attributes, original);
 
     let normalized = resources
         .iter()
@@ -345,7 +345,7 @@ async fn wasm_guest_normalizes_mixed_leaves_restores_deferred_values_and_maps_er
         .normalize_desired(&mut resources)
         .await
         .expect("a guest input error must not poison subsequent normalization");
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resources
             .iter()
             .map(|resource| resource.attributes.clone())

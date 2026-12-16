@@ -84,7 +84,7 @@ fn int(value: i64) -> Value {
 async fn ec2_strict_reads_preserve_eip_and_security_group_spellings() {
     let state = read("Eip", "eipalloc-12345678", "DescribeAddresses",
         "<addressesSet><item><allocationId>eipalloc-12345678</allocationId><publicIp>198.51.100.10</publicIp><domain>vpc</domain></item></addressesSet>".into()).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("address"),
         Some(&string("198.51.100.10").to_snapshot())
     );
@@ -100,7 +100,7 @@ async fn ec2_strict_reads_preserve_eip_and_security_group_spellings() {
         let encoded_name = name.replace('&', "&amp;");
         let state = read("SecurityGroup", "sg-12345678", "DescribeSecurityGroups",
             format!("<securityGroupInfo><item><groupId>sg-12345678</groupId><groupName>{encoded_name}</groupName><groupDescription>infra description</groupDescription><vpcId>vpc-12345678</vpcId></item></securityGroupInfo>")).await;
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("group_name"),
             Some(&string(name).to_snapshot())
         );
@@ -114,7 +114,7 @@ async fn ec2_new_subnet_read_omits_absent_lni_device_index() {
     let state = read("Subnet", "subnet-12345678", "DescribeSubnets",
         "<subnetSet><item><subnetId>subnet-12345678</subnetId><vpcId>vpc-12345678</vpcId><cidrBlock>10.0.0.0/28</cidrBlock></item></subnetSet>".into()).await;
     assert!(!state.attributes.contains_key("enable_lni_at_device_index"));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("cidr_block"),
         Some(&string("10.0.0.0/28").to_snapshot())
     );
@@ -124,22 +124,22 @@ async fn ec2_new_subnet_read_omits_absent_lni_device_index() {
 async fn ec2_strict_reads_preserve_vpc_and_subnet_cidr_contracts() {
     let state = read("Vpc", "vpc-12345678", "DescribeVpcs",
         "<vpcSet><item><vpcId>vpc-12345678</vpcId><cidrBlock>100.68.0.0/18</cidrBlock><instanceTenancy>default</instanceTenancy></item></vpcSet>".into()).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("cidr_block"),
         Some(&string("100.68.0.0/18").to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("ipv4_netmask_length"),
         Some(&int(18).to_snapshot())
     );
     for prefix in [44, 48, 52, 56, 60, 64] {
         let state = read("Subnet", "subnet-12345678", "DescribeSubnets",
             format!("<subnetSet><item><subnetId>subnet-12345678</subnetId><vpcId>vpc-12345678</vpcId><cidrBlock>10.0.0.0/24</cidrBlock><enableLniAtDeviceIndex>1</enableLniAtDeviceIndex><ipv6CidrBlockAssociationSet><item><ipv6CidrBlock>2001:0DB8:0000:0000:0000:0000:0000:0000/{prefix}</ipv6CidrBlock><ipv6CidrBlockState><state>associated</state></ipv6CidrBlockState></item></ipv6CidrBlockAssociationSet></item></subnetSet>")).await;
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("ipv6_cidr_block"),
             Some(&string(&format!("2001:db8::/{prefix}")).to_snapshot())
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("ipv6_netmask_length"),
             Some(&int(prefix).to_snapshot())
         );
@@ -157,7 +157,7 @@ async fn ec2_strict_reads_accept_both_private_asn_ranges_and_transit_cidr_famili
         else {
             panic!("missing options")
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("amazon_side_asn"),
             Some(&int(asn).to_snapshot())
         );
@@ -165,13 +165,13 @@ async fn ec2_strict_reads_accept_both_private_asn_ranges_and_transit_cidr_famili
             string("10.0.0.0/24"),
             string("2001:0DB8:0000:0000:0000:0000:0000:0000/64"),
         ]));
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             options.get("transit_gateway_cidr_blocks"),
             Some(&expected.to_snapshot())
         );
         let state = read("VpnGateway", "vgw-12345678", "DescribeVpnGateways",
             format!("<vpnGatewaySet><item><vpnGatewayId>vgw-12345678</vpnGatewayId><state>available</state><type>ipsec.1</type><amazonSideAsn>{asn}</amazonSideAsn></item></vpnGatewaySet>")).await;
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("amazon_side_asn"),
             Some(&int(asn).to_snapshot())
         );
@@ -188,7 +188,7 @@ async fn ec2_vpn_gateway_reads_preserve_legacy_asns_and_default() {
     for asn in [7224, 9059, 10124, 17493, 64512] {
         let state = read("VpnGateway", "vgw-12345678", "DescribeVpnGateways",
             format!("<vpnGatewaySet><item><vpnGatewayId>vgw-12345678</vpnGatewayId><state>available</state><type>ipsec.1</type><amazonSideAsn>{asn}</amazonSideAsn></item></vpnGatewaySet>")).await;
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("amazon_side_asn"),
             Some(&int(asn).to_snapshot())
         );
@@ -232,15 +232,15 @@ async fn ec2_strict_reads_preserve_flow_log_format_names_and_tag_keys() {
     for interval in [60, 600] {
         let state = read("FlowLog", "fl-12345678", "DescribeFlowLogs",
             format!("<flowLogSet><item><flowLogId>fl-12345678</flowLogId><resourceId>vpc-12345678</resourceId><flowLogStatus>ACTIVE</flowLogStatus><logGroupName>aws/existing-flow-logs</logGroupName><logFormat>${{version}} ${{interface-tag-2}}</logFormat><maxAggregationInterval>{interval}</maxAggregationInterval><tagFieldSpecificationSet><item><resourceType>network-interface</resourceType><tagKeySet><item>Name</item><item>Environment</item></tagKeySet></item></tagFieldSpecificationSet></item></flowLogSet>")).await;
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("log_format"),
             Some(&string("${version} ${interface-tag-2}").to_snapshot())
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("log_group_name"),
             Some(&string("aws/existing-flow-logs").to_snapshot())
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get("max_aggregation_interval"),
             Some(&int(interval).to_snapshot())
         );
@@ -248,7 +248,7 @@ async fn ec2_strict_reads_preserve_flow_log_format_names_and_tag_keys() {
             .attributes
             .get("tag_field_specifications")
             .expect("FlowLog read must preserve tag_field_specifications");
-        assert_eq!(tag_fields, &expected_tag_fields.to_snapshot());
+        carina_core::assert_differ_eq!(tag_fields, &expected_tag_fields.to_snapshot());
         let tag_fields_value = tag_fields
             .to_value_at("tag_field_specifications")
             .expect("scripted read contains available tag fields");

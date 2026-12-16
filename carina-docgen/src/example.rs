@@ -13,7 +13,7 @@ use carina_core::parser::{
 };
 use carina_core::resource::{
     DataSource, ModuleSource, ParserPlaceholder, RelativeBindingName, Resource, ResourceId,
-    ResourceIdentityState,
+    ResourceIdentityState, SameContent,
 };
 
 /// The kind of declaration a documentation example must contain.
@@ -312,9 +312,9 @@ fn ensure_semantically_equal(
         Some("resources")
     } else if !same_data_sources(authored_data_sources, rendered_data_sources) {
         Some("data sources")
-    } else if authored_compositions != rendered_compositions {
+    } else if !authored_compositions.same_content(rendered_compositions) {
         Some("compositions")
-    } else if authored_variables != rendered_variables {
+    } else if !authored_variables.same_content(rendered_variables) {
         Some("let bindings")
     } else if !same_uses(authored_uses, rendered_uses) {
         Some("imports")
@@ -324,11 +324,11 @@ fn ensure_semantically_equal(
         Some("arguments")
     } else if !same_attribute_params(authored_attribute_params, rendered_attribute_params) {
         Some("attribute parameters")
-    } else if authored_export_params != rendered_export_params {
+    } else if !authored_export_params.same_content(rendered_export_params) {
         Some("exports")
     } else if !same_backend(authored_backend.as_ref(), rendered_backend.as_ref()) {
         Some("backend")
-    } else if authored_state_blocks != rendered_state_blocks {
+    } else if !authored_state_blocks.same_content(rendered_state_blocks) {
         Some("state blocks")
     } else if !same_user_functions(
         authored_user_functions.iter(),
@@ -369,7 +369,13 @@ fn same_named_providers(
 ) -> bool {
     left.iter()
         .filter(|provider| provider.binding.is_some())
-        .eq(right.iter().filter(|provider| provider.binding.is_some()))
+        .collect::<Vec<_>>()
+        .same_content(
+            &right
+                .iter()
+                .filter(|provider| provider.binding.is_some())
+                .collect::<Vec<_>>(),
+        )
 }
 
 fn same_resources(
@@ -380,7 +386,7 @@ fn same_resources(
         && left.iter().zip(right).all(|(left, right)| {
             let mut right = right.clone();
             normalize_pending_identity(&left.id, &mut right.id);
-            left == &right
+            left.same_content(&right)
         })
 }
 
@@ -392,7 +398,7 @@ fn same_data_sources(
         && left.iter().zip(right).all(|(left, right)| {
             let mut right = right.clone();
             normalize_pending_identity(&left.id, &mut right.id);
-            left == &right
+            left.same_content(&right)
         })
 }
 
@@ -449,7 +455,7 @@ fn same_module_calls(left: &[ModuleCall], right: &[ModuleCall]) -> bool {
                 && left.arguments().count() == right.arguments().count()
                 && left
                     .arguments()
-                    .all(|(name, argument)| right.argument(name) == Some(argument))
+                    .all(|(name, argument)| right.argument(name).same_content(&Some(argument)))
         })
 }
 
@@ -472,7 +478,7 @@ fn same_arguments(left: &[ArgumentParameter], right: &[ArgumentParameter]) -> bo
             } = right;
             left_name == right_name
                 && left_static_type == right_static_type
-                && left_default == right_default
+                && left_default.same_content(right_default)
                 && left_description == right_description
                 && left_validations.len() == right_validations.len()
                 && left_validations
@@ -491,7 +497,7 @@ fn same_arguments(left: &[ArgumentParameter], right: &[ArgumentParameter]) -> bo
                             // `..` covers crate-private `source` only.
                             ..
                         } = right;
-                        left_condition == right_condition
+                        left_condition.same_content(right_condition)
                             && left_error_message == right_error_message
                     })
         })
@@ -516,7 +522,7 @@ fn same_attribute_params(left: &[AttributeParameter], right: &[AttributeParamete
             } = right;
             left_name == right_name
                 && left_static_type == right_static_type
-                && left_value == right_value
+                && left_value.same_content(right_value)
         })
 }
 
@@ -538,7 +544,8 @@ fn same_backend(
                 // Attribute spans are diagnostic source positions, not authored semantics.
                 attribute_spans: _,
             } = right;
-            left_backend_type == right_backend_type && left_attributes == right_attributes
+            left_backend_type == right_backend_type
+                && left_attributes.same_content(right_attributes)
         }
         (None, None) => true,
         _ => false,
@@ -574,16 +581,16 @@ fn same_user_functions<'a>(
                         } = right;
                         left_name == right_name
                             && left_param_type == right_param_type
-                            && left_default == right_default
+                            && left_default.same_content(right_default)
                     })
                     && left.local_lets.len() == right.local_lets.len()
                     // The tuple's third element is its diagnostic source line.
                     && left.local_lets.iter().zip(&right.local_lets).all(
                         |((left_name, left_value, _), (right_name, right_value, _))| {
-                            left_name == right_name && left_value == right_value
+                            left_name == right_name && left_value.same_content(right_value)
                         },
                     )
-                    && left.body.value == right.body.value
+                    && left.body.value.same_content(&right.body.value)
             })
         })
 }
@@ -668,7 +675,8 @@ fn same_requires(
                 // `..` covers crate-private `source` only.
                 ..
             } = right;
-            left_condition == right_condition && left_error_message == right_error_message
+            left_condition.same_content(right_condition)
+                && left_error_message == right_error_message
         })
 }
 
@@ -725,7 +733,7 @@ fn same_deferred_for_expressions(
             } = right;
             left_header == right_header
                 && same_deferred_for_targets(left_target, right_target)
-                && left_iterable == right_iterable
+                && left_iterable.same_content(right_iterable)
                 && left_binding == right_binding
                 && same_deferred_for_bodies(left_body, right_body)
         })

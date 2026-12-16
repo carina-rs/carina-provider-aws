@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 use carina_core::provider::{AppliedIdentifier, ReadOutcome};
 use carina_core::provider::{ProviderError, ProviderResult};
 use carina_core::resource::{
-    AbsoluteBindingAddress, ConcreteValue, NoPlaceholder, Resource, ResourceId, SnapshotState,
-    SnapshotValue, Value,
+    AbsoluteBindingAddress, ConcreteValue, DifferEq, NoPlaceholder, Resource, ResourceId,
+    SnapshotState, SnapshotValue, Value,
 };
 use carina_core::schema::CompiledResourceSchema;
 use carina_plugin_sdk::{DesiredInputs, DesiredScalar, DesiredValue, NativeDesiredNormalization};
@@ -1317,7 +1317,7 @@ impl AwsProvider {
             }
             let desired = desired.get(attr_name).and_then(Option::as_ref);
             let current = from.attributes.get(*attr_name);
-            if desired.map(Value::to_snapshot).as_ref() == current {
+            if desired.map(Value::to_snapshot).as_ref().differ_eq(&current) {
                 continue;
             }
             if let Some(value) = desired
@@ -1631,7 +1631,10 @@ mod tests {
         let empty_attributes = HashMap::new();
         for (_, key, kind, _) in QUEUE_ATTRS {
             for attributes in [None, Some(&empty_attributes)] {
-                assert_eq!(queue_attribute(&id, attributes, key, *kind).unwrap(), None);
+                carina_core::assert_differ_eq!(
+                    queue_attribute(&id, attributes, key, *kind).unwrap(),
+                    None
+                );
             }
         }
     }
@@ -1641,7 +1644,7 @@ mod tests {
         let arn = "arn:aws:sqs:us-east-1:123456789012:dead-letter";
         for count in ["5", r#""5""#] {
             let raw = format!(r#"{{"deadLetterTargetArn":"{arn}","maxReceiveCount":{count}}}"#);
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 unpack_attr(&raw, AttrKind::RedrivePolicyStruct).unwrap(),
                 Some(map([
                     ("dead_letter_target_arn", string(arn)),
@@ -1655,7 +1658,7 @@ mod tests {
     fn sqs_redrive_allow_policy_preserves_optional_arns() {
         for permission in ["allowAll", "denyAll"] {
             let raw = format!(r#"{{"redrivePermission":"{permission}"}}"#);
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 unpack_attr(&raw, AttrKind::RedriveAllowPolicyStruct).unwrap(),
                 Some(map([("redrive_permission", string(permission))])),
             );
@@ -1677,7 +1680,7 @@ mod tests {
                 ),
             ]);
             let raw = serde_json::json!({"redrivePermission": "byQueue", "sourceQueueArns": arns});
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 unpack_attr(&raw.to_string(), AttrKind::RedriveAllowPolicyStruct).unwrap(),
                 Some(expected),
             );
@@ -1691,7 +1694,7 @@ mod tests {
             AttrKind::RedrivePolicyStruct,
             AttrKind::RedriveAllowPolicyStruct,
         ] {
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 unpack_attr("", kind).expect("an empty policy must be treated as absent"),
                 None,
             );
@@ -1950,7 +1953,7 @@ mod tests {
         desired
             .finish()
             .expect("validation must preserve opaque leaves");
-        assert_eq!(resource.attributes, original);
+        carina_core::assert_differ_eq!(resource.attributes, original);
         let from = crate::test_existing_state(resource.id, HashMap::new()).to_snapshot();
         let patch = UpdatePatch {
             ops: resource

@@ -465,27 +465,27 @@ fn assert_bucket_outputs(
 ) {
     let state = state.to_snapshot();
     assert!(state.exists);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("bucket"),
         Some(&string(bucket).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("arn"),
         Some(&string(&format!("arn:aws:s3:::{bucket}")).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("region"),
         Some(&string(region).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("bucket_domain_name"),
         Some(&string(&format!("{bucket}.s3.amazonaws.com")).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("bucket_regional_domain_name"),
         Some(&string(&format!("{bucket}.s3.{region}.amazonaws.com")).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("hosted_zone_id"),
         Some(&string(hosted_zone_id).to_snapshot())
     );
@@ -524,7 +524,7 @@ async fn create_bucket_ignores_supplied_read_only_region_for_placement() {
     );
 
     assert_bucket_outputs(&state, bucket, PROVIDER_REGION, "Z3AQBSTGFYJSTF");
-    assert_ne!(
+    carina_core::assert_differ_ne!(
         state.attributes.get("region"),
         Some(&string(supplied_read_only_region).to_snapshot())
     );
@@ -584,7 +584,7 @@ async fn create_bucket_read_back_not_found_is_partial_success_with_created_ident
     assert_eq!(outcome.read_back_end, ReadBackEnd::HostDeadline);
     let diagnostic = outcome.diagnostic.expect("expected partial create success");
     assert_eq!(outcome.identifier.as_str(), bucket);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         outcome.state.attributes.get("bucket"),
         Some(&string(bucket).to_snapshot())
     );
@@ -635,11 +635,11 @@ async fn update_bucket_read_back_not_found_is_partial_success_with_updated_ident
         panic!("expected partial update success, got {outcome:?}");
     };
     assert_eq!(state.identifier().as_str(), bucket);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes().get("bucket"),
         Some(&string(bucket).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes().get("tags"),
         Some(
             &Value::Concrete(ConcreteValue::Map(IndexMap::from([(
@@ -673,7 +673,7 @@ async fn create_bucket_permanent_read_back_error_finishes_partial_immediately() 
     assert_eq!(outcome.read_back_end, ReadBackEnd::ProviderReported);
     let diagnostic = outcome.diagnostic.expect("expected partial create success");
     assert_eq!(outcome.identifier.as_str(), bucket);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         outcome.state.attributes.get("bucket"),
         Some(&string(bucket).to_snapshot())
     );
@@ -731,11 +731,11 @@ async fn update_bucket_permanent_read_back_error_finishes_partial_immediately() 
         panic!("expected partial update success, got {outcome:?}");
     };
     assert_eq!(state.identifier().as_str(), bucket);
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes().get("bucket"),
         Some(&string(bucket).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes().get("tags"),
         Some(
             &Value::Concrete(ConcreteValue::Map(IndexMap::from([(
@@ -787,7 +787,7 @@ async fn managed_and_data_source_reads_use_head_bucket_region_without_get_bucket
         .await
         .expect("read S3 bucket data source");
     assert_bucket_outputs(&data_source_state, bucket, BUCKET_REGION, "Z2M4EHUR26P7ZW");
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         data_source_state.attributes.get("bucket"),
         Some(&string(bucket)),
         "the data source exposes its lookup input"
@@ -843,14 +843,14 @@ fn assert_partition_bucket_outputs(state: &State<impl StateValueLeaf>, case: &Bu
         ("bucket_domain_name", case.domain),
         ("bucket_regional_domain_name", case.regional_domain),
     ] {
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             state.attributes.get(name),
             Some(&string(expected).to_snapshot()),
             "{}: {name}",
             case.region,
         );
     }
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("hosted_zone_id"),
         case.hosted_zone_id
             .map(|id| string(id).to_snapshot())

@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn test_ec2_tags_to_value_empty() {
         let tags: Vec<carina_aws_types::sdk::ec2::types::Tag> = vec![];
-        assert_eq!(AwsProvider::ec2_tags_to_value(&tags), None);
+        carina_core::assert_differ_eq!(AwsProvider::ec2_tags_to_value(&tags), None);
     }
 
     #[test]
@@ -231,7 +231,7 @@ mod tests {
         let result = AwsProvider::ec2_tags_to_value(&tags);
         assert!(result.is_some());
         if let Some(Value::Concrete(ConcreteValue::Map(map))) = result {
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 map.get("Name"),
                 Some(&Value::Concrete(ConcreteValue::String(
                     "my-resource".to_string().into()
@@ -257,13 +257,13 @@ mod tests {
         let result = AwsProvider::ec2_tags_to_value(&tags);
         if let Some(Value::Concrete(ConcreteValue::Map(map))) = result {
             assert_eq!(map.len(), 2);
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 map.get("Name"),
                 Some(&Value::Concrete(ConcreteValue::String(
                     "test".to_string().into()
                 )))
             );
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 map.get("Environment"),
                 Some(&Value::Concrete(ConcreteValue::String(
                     "production".to_string().into()
@@ -300,7 +300,7 @@ mod tests {
     fn test_ec2_tags_to_value_missing_key_or_value() {
         // Tag with no key set
         let tags = vec![carina_aws_types::sdk::ec2::types::Tag::builder().build()];
-        assert_eq!(AwsProvider::ec2_tags_to_value(&tags), None);
+        carina_core::assert_differ_eq!(AwsProvider::ec2_tags_to_value(&tags), None);
     }
 
     // --- value_to_ec2_tags tests ---

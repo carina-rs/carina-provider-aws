@@ -544,8 +544,8 @@ mod tests {
                 .await
                 .expect("an unhandled resource must not be projected or normalized");
 
-            assert_eq!(resources[0].get_attr("unrelated"), Some(&value));
-            assert_eq!(
+            carina_core::assert_differ_eq!(resources[0].get_attr("unrelated"), Some(&value));
+            carina_core::assert_differ_eq!(
                 resources[0].get_attr("name"),
                 Some(&string("unchanged.example.com."))
             );
@@ -664,7 +664,7 @@ mod tests {
 
         let normalized = normalize_mixed(resource);
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             normalized.get_attr("subject_alternative_names"),
             Some(&Value::Concrete(ConcreteValue::List(vec![
                 secret,
@@ -716,7 +716,7 @@ mod tests {
                 map([("status", string("Disabled"))]),
             );
         }
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             normalized.get_attr("rules"),
             Some(&Value::Concrete(ConcreteValue::List(expected)))
         );
@@ -739,11 +739,11 @@ mod tests {
 
         let normalized = normalize_mixed(resource);
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             normalized.get_attr("name"),
             Some(&string("www.example.com"))
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             normalized.get_attr("alias_target"),
             Some(&map([
                 ("dns_name", string("lb.example.com")),
@@ -769,8 +769,8 @@ mod tests {
 
             let normalized = normalize_mixed(resource);
 
-            assert_eq!(normalized.get_attr("domain_name"), Some(&domain));
-            assert_eq!(
+            carina_core::assert_differ_eq!(normalized.get_attr("domain_name"), Some(&domain));
+            carina_core::assert_differ_eq!(
                 normalized.get_attr("subject_alternative_names"),
                 Some(&Value::Concrete(ConcreteValue::List(vec![
                     string("example.com"),
@@ -807,7 +807,7 @@ mod tests {
             panic!("the unknown SAN must precede the canonical known SAN");
         };
         assert_eq!(actual, &unknown);
-        assert_eq!(known, &string("www.example.com"));
+        carina_core::assert_differ_eq!(known, &string("www.example.com"));
     }
 
     #[test]
@@ -899,7 +899,7 @@ mod tests {
             }
             let original = resource.attributes.clone();
             let normalized = normalize_mixed(resource);
-            assert_eq!(normalized.attributes, original);
+            carina_core::assert_differ_eq!(normalized.attributes, original);
         }
     }
 
@@ -975,7 +975,7 @@ mod tests {
             let mut resource = Resource::with_provider("aws", resource_type, "opaque", None);
             resource.set_attr(attribute, value.clone());
             let normalized = normalize_mixed(resource);
-            assert_eq!(normalized.get_attr(attribute), Some(&value));
+            carina_core::assert_differ_eq!(normalized.get_attr(attribute), Some(&value));
         }
     }
 
@@ -1000,7 +1000,7 @@ mod tests {
             .await
             .expect("desired normalization should succeed");
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             resources[0].get_attr("availability_zone"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "ap-northeast-1a".to_string().into()
@@ -1011,7 +1011,7 @@ mod tests {
         else {
             panic!("expected private_dns_name_options_on_launch map");
         };
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             fields.get("hostname_type"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "ip-name".to_string().into()
@@ -1035,7 +1035,7 @@ mod tests {
             .await
             .expect("desired normalization should succeed");
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             resources[0].get_attr("name"),
             Some(&Value::Concrete(ConcreteValue::String(
                 "_abc.example.com".to_string().into()
@@ -1063,7 +1063,7 @@ mod tests {
             .normalize_desired(&mut resources)
             .await
             .expect("ACM SANs should be canonicalized");
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             resources[0].get_attr("subject_alternative_names"),
             Some(&Value::Concrete(ConcreteValue::List(vec![
                 Value::Concrete(ConcreteValue::String("www.example.com".into()))
@@ -1105,13 +1105,13 @@ mod tests {
         if let Some(Value::Concrete(ConcreteValue::Map(fields))) =
             attributes.get("private_dns_name_options_on_launch")
         {
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 fields.get("hostname_type"),
                 Some(&Value::Concrete(ConcreteValue::String(
                     "ip-name".to_string().into()
                 )))
             );
-            assert_eq!(
+            carina_core::assert_differ_eq!(
                 fields.get("enable_resource_name_dns_a_record"),
                 Some(&Value::Concrete(ConcreteValue::Bool(true)))
             );

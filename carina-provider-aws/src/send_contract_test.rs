@@ -1881,7 +1881,7 @@ async fn sqs_update_rejects_fifo_conflicts_after_deferred_inputs_resolve_before_
             id.clone(),
             request.resource().as_resource().resolved_attributes(),
         );
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             from.attributes.get("fifo_queue"),
             Some(&Value::Concrete(ConcreteValue::Bool(false)))
         );
@@ -2013,7 +2013,7 @@ async fn acm_tag_update_does_not_restore_outputs_omitted_by_final_read_back() {
         "other outputs omitted by the final read must also stay absent"
     );
     assert!(state.attributes.contains_key("status"));
-    assert_eq!(state.attributes.get("options"), Some(&options_snapshot));
+    carina_core::assert_differ_eq!(state.attributes.get("options"), Some(&options_snapshot));
     let requests = service.snapshot();
     for (target, expected) in [
         ("CertificateManager.AddTagsToCertificate", 1),
@@ -2109,7 +2109,7 @@ async fn organizations_account_tag_update_preserves_unused_secret_role_snapshot(
         body["Tags"],
         serde_json::json!([{"Key": "Environment", "Value": "new"}])
     );
-    assert_eq!(from.attributes.get("role_name"), Some(&role_snapshot));
+    carina_core::assert_differ_eq!(from.attributes.get("role_name"), Some(&role_snapshot));
 }
 
 #[tokio::test]

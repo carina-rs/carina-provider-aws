@@ -914,7 +914,7 @@ mod tests {
                 panic!("local read errors must finish partial immediately: {completion:?}")
             };
             assert_eq!(identifier.as_str(), "bucket");
-            assert_eq!(actual, attributes);
+            carina_core::assert_differ_eq!(actual, attributes);
             let mut expected = provider
                 .resource_schema("s3.Bucket")
                 .unwrap()

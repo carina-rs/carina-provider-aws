@@ -206,7 +206,7 @@ async fn ec2_rules_preserve_and_defer_unknown_secrets_references_and_nested_pare
         let mut attrs = flow(unknown.clone());
         attrs.push(("max_aggregation_interval", int(600)));
         let resource = normalize("FlowLog", &attrs).await.unwrap();
-        assert_eq!(resource.get_attr("resource_type"), Some(&unknown));
+        carina_core::assert_differ_eq!(resource.get_attr("resource_type"), Some(&unknown));
         let mut attrs = flow(string("TransitGateway"));
         attrs.push(("max_aggregation_interval", unknown.clone()));
         attrs.push(("traffic_type", unknown.clone()));
@@ -218,7 +218,7 @@ async fn ec2_rules_preserve_and_defer_unknown_secrets_references_and_nested_pare
             ("private_dns_name_options_on_launch", unknown.clone()),
         ];
         let resource = normalize("Subnet", &attrs).await.unwrap();
-        assert_eq!(resource.get_attr("cidr_block"), Some(&unknown));
+        carina_core::assert_differ_eq!(resource.get_attr("cidr_block"), Some(&unknown));
         let attrs = [
             ("ipv6_native", unknown.clone()),
             ("cidr_block", string("10.0.0.0/24")),
@@ -237,7 +237,7 @@ async fn ec2_rules_keep_existing_cidr_and_name_spellings() {
     let resource = normalize("Vpc", &[("cidr_block", string("100.68.0.18/18"))])
         .await
         .unwrap();
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resource.get_attr("cidr_block"),
         Some(&string("100.68.0.18/18"))
     );
@@ -247,7 +247,7 @@ async fn ec2_rules_keep_existing_cidr_and_name_spellings() {
     )
     .await
     .unwrap();
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         resource.get_attr("group_name"),
         Some(&string("Carina Mixed Case"))
     );

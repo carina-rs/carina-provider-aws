@@ -429,7 +429,7 @@ mod tests {
             .and_then(|group| group.group_id())
             .map(|group_id| Value::Concrete(ConcreteValue::String(group_id.to_string().into())));
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             source_security_group_id.as_ref(),
             Some(&Value::Concrete(ConcreteValue::String(
                 "sg-ref-12345678".to_string().into()
@@ -453,7 +453,7 @@ mod tests {
             .cidr_ipv4()
             .map(|cidr_ip| Value::Concrete(ConcreteValue::String(cidr_ip.to_string().into())));
 
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             cidr_ip.as_ref(),
             Some(&Value::Concrete(ConcreteValue::String(
                 "10.0.0.0/8".to_string().into()

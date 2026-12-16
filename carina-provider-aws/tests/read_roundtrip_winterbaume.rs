@@ -655,7 +655,7 @@ async fn route53_aws_probe_txt_read_preserves_quoted_chunks() {
             .await
             .unwrap()
             .into_state();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             current.attributes.get("resource_records"),
             Some(&list(&[value]).to_snapshot())
         );
@@ -1523,11 +1523,11 @@ async fn log_group_false_deletion_protection_round_trips() {
         .expect("read log group")
         .into_state();
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("deletion_protection_enabled"),
         Some(&bool_value(false).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("tags"),
         Some(&empty_map().to_snapshot())
     );
@@ -1588,7 +1588,7 @@ async fn unrelated_log_group_update_preserves_omitted_deletion_protection() {
     .expect("update tags without changing deletion protection")
     .into_state_for_writeback();
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         state.attributes.get("deletion_protection_enabled"),
         Some(&bool_value(true).to_snapshot())
     );
@@ -1617,7 +1617,7 @@ async fn acm_apex_only_san_normalization_read_round_trip_has_no_diff() {
             .await
             .expect("read apex-only certificate from the scripted transport")
             .into_state();
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             current.attributes.get("subject_alternative_names"),
             Some(&list(&[]).to_snapshot())
         );
@@ -1646,11 +1646,11 @@ async fn certificate_options_validation_method_create_read_diff_round_trip() {
 
     let current = create_round_trip_state(&provider, &desired).await;
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("subject_alternative_names"),
         Some(&list(&["www.example.com"]).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("key_algorithm"),
         Some(&string("POST_QUANTUM_2048").to_snapshot()),
         "AWS values newer than the pinned closed enum must survive refresh"
@@ -1665,7 +1665,7 @@ async fn certificate_options_validation_method_create_read_diff_round_trip() {
     );
     assert_api_text(options.get("export"), "DISABLED");
     assert!(!options.contains_key("validation_method"));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("tags"),
         Some(&empty_map().to_snapshot())
     );
@@ -1726,7 +1726,7 @@ async fn acm_hyphenated_key_algorithm_read_round_trip_has_no_diff() {
 
         // Guard the create-only field against replacement or phantom diffs.
         assert_no_diff(desired.clone(), current.clone());
-        assert_eq!(
+        carina_core::assert_differ_eq!(
             current.attributes.get("key_algorithm"),
             desired
                 .get_attr("key_algorithm")
@@ -1768,11 +1768,11 @@ async fn account_write_only_create_inputs_and_import_read_round_trip() {
         .await
         .expect("read imported Organizations account")
         .into_state();
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         imported.attributes.get("account_name"),
         Some(&string("member").to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         imported.attributes.get("email"),
         Some(&string("member@example.com").to_snapshot())
     );
@@ -1889,7 +1889,7 @@ async fn account_name_update_sends_put_account_name_and_read_converges() {
             account_name: "new-name".to_string(),
         }]
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         updated.attributes.get("account_name"),
         Some(&string("new-name").to_snapshot())
     );
@@ -2094,7 +2094,7 @@ async fn vpc_ipam_pool_and_netmask_round_trip() {
     desired.set_attr("tags", empty_map());
 
     let current = create_round_trip_state(&provider, &desired).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("ipv4_netmask_length"),
         Some(&Value::Concrete(ConcreteValue::Int(16)))
     );
@@ -2115,13 +2115,13 @@ async fn subnet_ipam_and_associated_ipv6_cidr_round_trip() {
     desired.set_attr("ipv6_cidr_block", string("2001:0DB8:0:0:0:0:0:0/64"));
     desired.set_attr("tags", empty_map());
     let desired = normalize_desired_for_test(desired).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         desired.get_attr("ipv6_cidr_block"),
         Some(&string("2001:db8::/64"))
     );
 
     let current = create_round_trip_state(&provider, &desired).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("ipv6_cidr_block"),
         Some(&string("2001:db8::/64").to_snapshot())
     );
@@ -2137,7 +2137,7 @@ async fn eip_requested_address_round_trip() {
     desired.set_attr("tags", empty_map());
 
     let current = create_round_trip_state(&provider, &desired).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("public_ip"),
         Some(&string("198.51.100.42").to_snapshot())
     );
@@ -2185,7 +2185,7 @@ async fn regional_nat_private_address_and_az_addresses_round_trip() {
 
     let current = create_round_trip_state(&provider, &desired).await;
     assert!(!current.attributes.contains_key("subnet_id"));
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("private_ip_address"),
         Some(&string("10.42.0.5").to_snapshot())
     );
@@ -2206,7 +2206,7 @@ async fn security_group_source_owner_round_trip() {
     desired.set_attr("source_security_group_owner_id", string("123456789012"));
 
     let current = create_round_trip_state(&provider, &desired).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("source_security_group_owner_id"),
         Some(&string("123456789012").to_snapshot())
     );
@@ -2242,7 +2242,7 @@ async fn flow_log_resource_type_round_trip() {
         panic!("expected one flow-log tag field specification");
     };
     assert_api_text(specification.get("resource_type"), "instance");
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         specification.get("tag_keys"),
         Some(&list(&["Name", "Environment"]).to_snapshot())
     );
@@ -2275,14 +2275,14 @@ async fn vpc_endpoint_new_create_attributes_round_trip() {
     desired.set_attr("tags", empty_map());
 
     let current = create_round_trip_state(&provider, &desired).await;
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("resource_configuration_arn"),
         desired
             .get_attr("resource_configuration_arn")
             .map(Value::to_snapshot)
             .as_ref()
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("service_network_arn"),
         desired
             .get_attr("service_network_arn")
@@ -2307,15 +2307,15 @@ async fn standard_queue_false_fifo_flags_are_not_sent_and_round_trip() {
         .await
         .expect("create standard queue");
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("fifo_queue"),
         Some(&bool_value(false).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("content_based_deduplication"),
         Some(&bool_value(false).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("tags"),
         Some(&empty_map().to_snapshot())
     );
@@ -2352,11 +2352,11 @@ async fn fifo_queue_aws_defaults_round_trip_without_becoming_desired() {
         .await
         .expect("create FIFO queue");
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("fifo_queue"),
         Some(&bool_value(true).to_snapshot())
     );
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("content_based_deduplication"),
         Some(&bool_value(true).to_snapshot())
     );
@@ -2390,7 +2390,7 @@ async fn redrive_numeric_string_count_round_trips_as_an_integer() {
         .await
         .expect("create redrive queue");
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("redrive_policy"),
         desired
             .get_attr("redrive_policy")
@@ -2531,7 +2531,7 @@ async fn kms_alias_round_trips_without_arn_rewriting() {
         .await
         .expect("create KMS-encrypted queue");
 
-    assert_eq!(
+    carina_core::assert_differ_eq!(
         current.attributes.get("kms_master_key_id"),
         Some(&string("alias/aws/sqs").to_snapshot())
     );
