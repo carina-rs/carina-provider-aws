@@ -27,13 +27,15 @@ pub fn check_account_id(
     if !forbidden.is_empty() && forbidden.iter().any(|a| a == account_id) {
         return Err(format!(
             "AWS account ID {account_id} is in forbidden_account_ids {forbidden:?}; \
-             refusing to operate against this account. Check the AWS credentials in your environment."
+             refusing to operate against this account. Check the AWS credentials in your environment, \
+             and assume_role.role_arn if the provider sets one."
         ));
     }
     if !allowed.is_empty() && !allowed.iter().any(|a| a == account_id) {
         return Err(format!(
             "AWS account ID {account_id} is not in allowed_account_ids {allowed:?}; \
-             refusing to operate against this account. Check the AWS credentials in your environment."
+             refusing to operate against this account. Check the AWS credentials in your environment, \
+             and assume_role.role_arn if the provider sets one."
         ));
     }
     Ok(())
@@ -120,7 +122,8 @@ mod tests {
             err,
             "AWS account ID 999999999999 is not in allowed_account_ids \
              [\"111111111111\", \"222222222222\"]; refusing to operate against this account. \
-             Check the AWS credentials in your environment."
+             Check the AWS credentials in your environment, \
+             and assume_role.role_arn if the provider sets one."
         );
     }
 
@@ -133,7 +136,8 @@ mod tests {
             err,
             "AWS account ID 222222222222 is in forbidden_account_ids \
              [\"111111111111\", \"222222222222\"]; refusing to operate against this account. \
-             Check the AWS credentials in your environment."
+             Check the AWS credentials in your environment, \
+             and assume_role.role_arn if the provider sets one."
         );
     }
 
@@ -145,9 +149,12 @@ mod tests {
         let forbidden = vec!["123456789012".to_string()];
         let err = check_account_id("123456789012", &allowed, &forbidden)
             .expect_err("forbidden must win when caller is in both lists");
-        assert!(
-            err.contains("forbidden_account_ids"),
-            "must surface the forbidden rule first: {err}"
+        assert_eq!(
+            err,
+            "AWS account ID 123456789012 is in forbidden_account_ids \
+             [\"123456789012\"]; refusing to operate against this account. \
+             Check the AWS credentials in your environment, \
+             and assume_role.role_arn if the provider sets one."
         );
     }
 
