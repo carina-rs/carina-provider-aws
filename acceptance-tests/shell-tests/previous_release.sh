@@ -42,17 +42,9 @@ assert_fails() {
 }
 
 fixture_commit() {
-    local tree parent commit
-    local -a parents=()
     "$REAL_GIT" -C "$1" add -A
-    tree=$("$REAL_GIT" -C "$1" write-tree)
-    if parent=$("$REAL_GIT" -C "$1" rev-parse --verify HEAD 2>/dev/null); then
-        parents=(-p "$parent")
-    fi
-    commit=$(printf '%s\n' "$2" | GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid \
-        GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid \
-        "$REAL_GIT" -C "$1" -c commit.gpgsign=false commit-tree "$tree" ${parents[@]+"${parents[@]}"})
-    "$REAL_GIT" -C "$1" update-ref HEAD "$commit"
+    "$REAL_GIT" -C "$1" -c user.name=Fixture -c user.email=fixture@example.invalid \
+        -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm "$2"
 }
 fixture_protocol() {
     mkdir -p "$CARINA_REPO/carina-provider-protocol/src"

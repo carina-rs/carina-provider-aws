@@ -90,7 +90,11 @@ fi
 exit "${FAKE_CARINA_STATUS:-0}"
 STUB
 cp "$TEST_TMP/candidate carina" "$TEST_TMP/previous carina"
-chmod +x "$TEST_TMP/bin/aws" "$TEST_TMP/candidate carina" "$TEST_TMP/previous carina"
+cat > "$TEST_TMP/bin/carina" <<'STUB'
+#!/bin/bash
+printf '%s\n' bypassed > "$CARINA_RECORD_DIR/bypassed"
+STUB
+chmod +x "$TEST_TMP/bin/aws" "$TEST_TMP/bin/carina" "$TEST_TMP/candidate carina" "$TEST_TMP/previous carina"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 assert_equal() { [ "$2" = "$3" ] || fail "$1"; }
@@ -175,6 +179,31 @@ assert_equal 'previous installer is not idempotent' "$TEST_TMP/previous carina" 
     assert_equal 'bare relative binary was not made absolute' "$TEST_TMP/candidate carina" "$_CARINA_ACCEPTANCE_REAL_BIN"
 )
 echo 'PASS: sourcing is side-effect-free and installers are absolute and idempotent'
+
+for installation in fresh existing; do
+    (
+        unset -f carina
+        if [ "$installation" = fresh ]; then
+            CARINA_BIN="$TEST_TMP/candidate carina"
+        fi
+        carina_install_account_creds_shim
+
+        reset_case
+        AWS_PROFILE=carina-test-bare carina plan .
+        [ ! -f "$CARINA_RECORD_DIR/bypassed" ] || fail 'bare carina bypassed the shim'
+        assert_expanded
+        assert_export_call carina-test-bare
+        assert_equal 'bare carina ran the wrong binary' 'candidate carina' "$(<"$CARINA_RECORD_DIR/binary")"
+
+        reset_case
+        AWS_PROFILE=carina-test-bare-child bash -c 'carina plan .'
+        [ ! -f "$CARINA_RECORD_DIR/bypassed" ] || fail 'bare carina in a Bash child bypassed the shim'
+        assert_expanded
+        assert_export_call carina-test-bare-child
+        assert_equal 'bare carina in a Bash child ran the wrong binary' 'candidate carina' "$(<"$CARINA_RECORD_DIR/binary")"
+    )
+done
+echo 'PASS: fresh and existing shim installations route bare carina through the shim in Bash and its children'
 
 for invalid in '' account-creds-test-missing-command "$TEST_TMP/missing-dir/carina"; do
     reset_case

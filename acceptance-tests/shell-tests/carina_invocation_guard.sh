@@ -1,4 +1,5 @@
 #!/bin/bash
+# Lint for common bypasses only; the runtime shim (shared/_account_creds.sh) is the guarantee.
 # Keep carina invocations behind the shared credential shim.
 # Usage: carina_invocation_guard.sh [ROOT]
 
@@ -175,7 +176,7 @@ while IFS= read -r -d '' script; do
             if (!test_script && path != "shared/_account_creds.sh" &&
                 line !~ /^[[:space:]]*(echo|printf)[[:space:]]+"[^"]*"[[:space:]]*(>&2)?[[:space:]]*$/ &&
                 (assigns(line, "AWS_PROFILE") || assigns(line, "AWS_DEFAULT_PROFILE") ||
-                 line ~ /(^|[[:space:];|&()])export[[:space:]]+([^;|&()]*[[:space:]])?["\047]?AWS_(DEFAULT_)?PROFILE(["\047[:space:];|&()]|$)/)) {
+                 line ~ /(^|[[:space:];|&()])(export[[:space:]]+|(declare|typeset)[[:space:]]+-x[[:space:]]+)([^;|&()]*[[:space:]])?["\047]?AWS_(DEFAULT_)?PROFILE(["\047[:space:];|&()]|$)/)) {
                 reject(number, "AWS_PROFILE command assignments bypass credential expansion")
             }
             if (assigns(line, "CARINA_BIN") && !fake_assignment && !resolution && !installer &&
@@ -191,7 +192,7 @@ while IFS= read -r -d '' script; do
             if (!literal_allowed && !resolution && line ~ binary_literal) {
                 reject(number, "literal carina paths must stay inside binary resolution")
             }
-            if (!literal_allowed && bare_carina(line)) {
+            if (!literal_allowed && (bare_carina(line) || line ~ /`[[:space:]]*carina([[:space:]`]|$)/)) {
                 reject(number, "bare carina commands bypass the credential shim")
             }
             profile_line = without_trailing_comment(line)

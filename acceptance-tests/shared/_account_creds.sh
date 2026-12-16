@@ -97,6 +97,8 @@ carina_install_account_creds_shim() {
         return 1
     }
     if [ "${CARINA_BIN:-}" -ef "$shim_dir/carina" ]; then
+        carina() { "$CARINA_BIN" "$@"; }
+        export -f carina
         return 0
     fi
     if [[ "${CARINA_BIN:-}" != */* ]] && [ ! -f "${CARINA_BIN:-}" ]; then
@@ -112,6 +114,8 @@ carina_install_account_creds_shim() {
     CARINA_BIN="$real_dir/$(basename "$CARINA_BIN")"
     export _CARINA_ACCEPTANCE_REAL_BIN="$CARINA_BIN"
     export CARINA_BIN="$shim_dir/carina"
+    carina() { "$CARINA_BIN" "$@"; }
+    export -f carina
 }
 
 carina_install_previous_account_creds_shim() {
