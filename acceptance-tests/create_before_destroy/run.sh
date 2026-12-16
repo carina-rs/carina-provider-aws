@@ -26,10 +26,9 @@
 # certificate's replacement to CBD and that the old certificate is deleted.
 #
 # AWS authentication:
-#   Set AWS_PROFILE to one of the carina-test-00X profiles. The Carina host
-#   resolves and refreshes profile/SSO credentials during each run. It never
-#   starts an interactive login; if the session has expired, run
-#   `aws sso login --profile <profile>`.
+#   Set AWS_PROFILE to one of the carina-test-00X profiles. The harness
+#   exports credentials for each carina invocation. If the SSO session expired,
+#   run `aws sso login --profile <profile>`.
 
 set -e
 
@@ -48,20 +47,6 @@ TOTAL_FAILED=0
 LAST_PLAN_OUTPUT=""
 FIRST_DESTROY_OUTPUT=""
 FIRST_DESTROY_STATUS=0
-
-# Run with the selected profile, letting the host resolve and refresh credentials.
-with_account_creds() {
-    local account="${AWS_PROFILE:-}"
-    if [ -z "$account" ]; then
-        echo "ERROR: AWS_PROFILE is not set; cannot resolve credentials" >&2
-        return 1
-    fi
-    (
-        # Inherited static keys must not override the selected account profile.
-        unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-        AWS_PROFILE="$account" "$@"
-    )
-}
 
 # Track active work dir for signal cleanup
 ACTIVE_WORK_DIR=""
@@ -94,10 +79,10 @@ signal_cleanup() {
             else
                 carina_use_candidate_providers "$ACTIVE_WORK_DIR"
             fi
-            (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" init . >/dev/null 2>&1)
+            (cd "$ACTIVE_WORK_DIR" && "$CARINA_BIN" init . >/dev/null 2>&1)
         fi
-        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1)
-        (cd "$ACTIVE_WORK_DIR" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1)
+        (cd "$ACTIVE_WORK_DIR" && "$CARINA_BIN" destroy --auto-approve . 2>&1)
+        (cd "$ACTIVE_WORK_DIR" && "$CARINA_BIN" destroy --auto-approve . 2>&1)
         echo "Registry entry retained after interruption: $ACTIVE_WORK_DIR"
         ACTIVE_WORK_DIR=""
     fi
@@ -116,7 +101,7 @@ run_step() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(cd "$work_dir" && with_account_creds "$command_bin" $command $extra_args . 2>&1); then
+    if output=$(cd "$work_dir" && "$command_bin" $command $extra_args . 2>&1); then
         echo "OK"
         TOTAL_PASSED=$((TOTAL_PASSED + 1))
         return 0
@@ -138,7 +123,7 @@ run_expected_error() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" $command $extra_args . 2>&1); then
+    if output=$(cd "$work_dir" && "$CARINA_BIN" $command $extra_args . 2>&1); then
         echo "FAIL"
         echo "  ERROR: command unexpectedly succeeded; expected error containing:"
         echo "    $expected_fragment"
@@ -239,7 +224,7 @@ run_plan_expect_replace() {
 
     local output
     local rc=0
-    output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" plan --detailed-exitcode . 2>&1) || rc=$? # plan-verify-check: allow expects a replacement diff
+    output=$(cd "$work_dir" && "$CARINA_BIN" plan --detailed-exitcode . 2>&1) || rc=$? # plan-verify-check: allow expects a replacement diff
     LAST_PLAN_OUTPUT="$output"
 
     if [ $rc -ne 2 ]; then
@@ -366,7 +351,7 @@ run_acm_certificate_replace() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" apply --auto-approve . 2>&1); then
+    if output=$(cd "$work_dir" && "$CARINA_BIN" apply --auto-approve . 2>&1); then
         echo "OK"
         TOTAL_PASSED=$((TOTAL_PASSED + 1))
     else
@@ -415,7 +400,7 @@ run_acm_wait_cascade_replace() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" apply --auto-approve . 2>&1); then
+    if output=$(cd "$work_dir" && "$CARINA_BIN" apply --auto-approve . 2>&1); then
         echo "OK"
         TOTAL_PASSED=$((TOTAL_PASSED + 1))
     else
@@ -500,7 +485,7 @@ assert_acm_certificate_deleted() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(with_account_creds aws acm describe-certificate \
+    if output=$(with_account_profile "$AWS_PROFILE" aws acm describe-certificate \
         --certificate-arn "$old_arn" --region ap-northeast-1 2>&1); then
         echo "FAIL"
         echo "  ERROR: old certificate still exists: $old_arn"
@@ -528,7 +513,7 @@ assert_iam_role_deleted() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(with_account_creds aws iam get-role --role-name "$old_name" 2>&1); then
+    if output=$(with_account_profile "$AWS_PROFILE" aws iam get-role --role-name "$old_name" 2>&1); then
         echo "FAIL"
         echo "  ERROR: old role still exists: $old_name"
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
@@ -583,7 +568,7 @@ assert_acm_validation_record_present() {
     printf "  %-55s " "$description"
 
     local output
-    if output=$(with_account_creds aws route53 list-resource-record-sets \
+    if output=$(with_account_profile "$AWS_PROFILE" aws route53 list-resource-record-sets \
         --hosted-zone-id "$zone_id" \
         --start-record-name "$record_name" \
         --start-record-type CNAME --max-items 1 --output json 2>&1) && \
@@ -609,7 +594,7 @@ assert_acm_validation_record_present() {
 }
 
 run_plan_verify() {
-    if carina_plan_verify_report "$1" "$2" with_account_creds; then
+    if carina_plan_verify_report "$1" "$2"; then
         TOTAL_PASSED=$((TOTAL_PASSED + 1))
         return 0
     fi
@@ -631,7 +616,7 @@ destroy_work_dir() {
 
     if [ "$ACTIVE_PREVIOUS_RELEASE" = 1 ]; then
         carina_use_previous_release_providers "$work_dir" &&
-            (cd "$work_dir" && with_account_creds "$CARINA_BIN" init . >/dev/null 2>&1) || {
+            (cd "$work_dir" && "$CARINA_BIN" init . >/dev/null 2>&1) || {
                 report_failed_destroy "$work_dir"
                 return 1
             }
@@ -642,17 +627,17 @@ destroy_work_dir() {
     echo "  Cleanup: destroying resources..."
     if [ "$capture_first_output" = true ]; then
         FIRST_DESTROY_STATUS=0
-        if FIRST_DESTROY_OUTPUT=$(cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
+        if FIRST_DESTROY_OUTPUT=$(cd "$work_dir" && "$CARINA_BIN" destroy --auto-approve . 2>&1); then
             any_success=true
         else
             FIRST_DESTROY_STATUS=$?
         fi
         echo "$FIRST_DESTROY_OUTPUT"
-    elif (cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
+    elif (cd "$work_dir" && "$CARINA_BIN" destroy --auto-approve . 2>&1); then
         any_success=true
     fi
     # Retry: resources may have dependencies that prevent deletion on first pass
-    if (cd "$work_dir" && with_account_creds "$CARINA_BIN" destroy --auto-approve . 2>&1); then
+    if (cd "$work_dir" && "$CARINA_BIN" destroy --auto-approve . 2>&1); then
         any_success=true
     fi
     set -e
@@ -724,7 +709,7 @@ run_test() {
         carina_use_previous_release_providers "$work_dir" || init_status=$?
     fi
     if [ "$init_status" -eq 0 ]; then
-        (cd "$work_dir" && with_account_creds "$step1_bin" init . >/dev/null 2>&1) || init_status=$?
+        (cd "$work_dir" && "$step1_bin" init . >/dev/null 2>&1) || init_status=$?
     fi
     if [ "$init_status" -ne 0 ]; then
         echo "  step0: init                                             FAIL"
@@ -744,7 +729,7 @@ run_test() {
         # Keep cleanup on the previous release until the candidate is initialized.
         # TODO: measure whether init needs a flag when the provider source changes.
         if ! carina_use_candidate_providers "$work_dir" ||
-           ! (cd "$work_dir" && with_account_creds "$CARINA_BIN" init . >/dev/null 2>&1); then
+           ! (cd "$work_dir" && "$CARINA_BIN" init . >/dev/null 2>&1); then
             echo "  step1: candidate re-init                                FAIL"
             TOTAL_FAILED=$((TOTAL_FAILED + 1))
             step1_status=1

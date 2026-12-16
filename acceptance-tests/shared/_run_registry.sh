@@ -7,6 +7,10 @@
 # run metadata and entry directories, so empty directories are harmless and
 # retaining them avoids racing active runs between entry registrations.
 
+if ! declare -F with_account_creds >/dev/null; then
+    source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_account_creds.sh"
+fi
+
 CARINA_RUN_REGISTRY_SCHEMA=1
 
 # carina_registry_process_start_time: Print a process's start time without the
@@ -404,7 +408,7 @@ carina_registry_fixture_selected() {
 }
 
 # carina_registry_cleanup: Destroy and state-check registered entries.
-# Requires the caller to define with_account_creds(account, command...).
+# Credentials come from the shared _account_creds.sh helper.
 # Args: [--account account]... [--filter substring]...
 carina_registry_cleanup() {
     local accounts=()

@@ -5,7 +5,7 @@
 #   AWS_PROFILE=<profile> ./run.sh [filter]
 #
 # AWS authentication:
-#   Carina resolves the selected profile and SSO credentials in the host.
+# The harness expands the AWS_PROFILE account's credentials for each carina invocation.
 #   If the session has expired, run `aws sso login --profile <profile>`.
 set -e
 

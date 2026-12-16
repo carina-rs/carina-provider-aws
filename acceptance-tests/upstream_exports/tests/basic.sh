@@ -51,13 +51,8 @@ redact_output() {
                 echo "  Cleanup: destroying resources..."
                 (
                     cd "$work_dir" || exit 1
-                    if declare -F with_account_creds >/dev/null; then
-                        with_account_creds "$CARINA_BIN" destroy --auto-approve . >/dev/null 2>&1 || true
-                        with_account_creds "$CARINA_BIN" destroy --auto-approve . >/dev/null 2>&1 || true
-                    else
-                        "$CARINA_BIN" destroy --auto-approve . >/dev/null 2>&1 || true
-                        "$CARINA_BIN" destroy --auto-approve . >/dev/null 2>&1 || true
-                    fi
+                    "$CARINA_BIN" destroy --auto-approve . >/dev/null 2>&1 || true
+                    "$CARINA_BIN" destroy --auto-approve . >/dev/null 2>&1 || true
                 ) || true
             fi
             if release_acceptance_work_dir "$work_dir"; then

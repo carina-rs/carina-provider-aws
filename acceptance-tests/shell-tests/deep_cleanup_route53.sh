@@ -19,8 +19,8 @@ assert_not_contains() {
     [[ "$2" != *"$3"* ]] || fail "$1: unexpected '$3' in '$2'"
 }
 
+source "$SCRIPT_DIR/../shared/_account_creds.sh"
 # Extract only these definitions; the runner itself must never be sourced.
-eval "$(sed -n '/^with_account_creds() {$/,/^}$/p' "$RUNNER_SH")"
 eval "$(sed -n '/^ROUTE53_TEST_ZONE_NAMES=(/,/^)/p' "$RUNNER_SH")"
 eval "$(sed -n '/^delete_route53_test_zones() {$/,/^}$/p' "$RUNNER_SH")"
 
@@ -36,6 +36,7 @@ set -euo pipefail
 printf '%q ' "$@" >> "$AWS_LOG"
 printf '\n' >> "$AWS_LOG"
 [ "${AWS_PROFILE:-}" = carina-test-009 ] || exit 64
+[ -z "${AWS_DEFAULT_PROFILE+x}${AWS_ACCESS_KEY_ID+x}${AWS_SECRET_ACCESS_KEY+x}${AWS_SESSION_TOKEN+x}${AWS_SECURITY_TOKEN+x}${AWS_CREDENTIAL_EXPIRATION+x}" ] || exit 64
 [ "${1:-}" = route53 ] || exit 65
 operation="$2"
 shift 2

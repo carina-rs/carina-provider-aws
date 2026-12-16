@@ -10,18 +10,7 @@ export BUCKET
 TEMP_DIR=""
 DELETE_PID=""
 
-# Match tag_deletion's profile selection for uploads, assertions and cleanup.
-with_account_creds() {
-    local account="${AWS_PROFILE:-}"
-    if [ -z "$account" ]; then
-        echo "ERROR: AWS_PROFILE is not set; cannot resolve credentials" >&2
-        return 1
-    fi
-    (
-        unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-        AWS_PROFILE="$account" AWS_PAGER="" "$@"
-    )
-}
+export AWS_PAGER=""
 
 cleanup_state_bucket_test() {
     local status=$?
@@ -77,8 +66,8 @@ create_fixture() {
     cd "$WORK_DIR" || return $?
 
     prepare_work_dir "$WORK_DIR"
-    required_step "step0: init fixture" with_account_creds "$CARINA_BIN" init .
-    required_step "step1: apply fixture" with_account_creds "$CARINA_BIN" apply --auto-approve .
+    required_step "step0: init fixture" "$CARINA_BIN" init .
+    required_step "step1: apply fixture" "$CARINA_BIN" apply --auto-approve .
     run_plan_verify_step "step1: plan-verify (no changes)" "$WORK_DIR"
     if [ "$TEST_FAILED" -gt 0 ]; then
         finish_test
@@ -103,13 +92,13 @@ upload_objects() {
         printf -v key 'key-%04d.txt' "$index"
         printf '%s: %s\n' "$contents" "$key" > "$TEMP_DIR/objects/$prefix/$key"
     done
-    with_account_creds aws s3 sync "$TEMP_DIR/objects/" "s3://$BUCKET/" \
+    with_account_profile "$AWS_PROFILE" aws s3 sync "$TEMP_DIR/objects/" "s3://$BUCKET/" \
         --region "$REGION" --only-show-errors
 }
 
 read_version_counts() {
     # JSON output aggregates every CLI page; no --max-items/--no-paginate limit.
-    with_account_creds aws s3api list-object-versions --bucket "$BUCKET" \
+    with_account_profile "$AWS_PROFILE" aws s3api list-object-versions --bucket "$BUCKET" \
         --region "$REGION" --page-size 1000 --output json > "$TEMP_DIR/versions.json" || return $?
     VERSION_COUNT=$(jq '(.Versions // []) | length' "$TEMP_DIR/versions.json") || return $?
     MARKER_COUNT=$(jq '(.DeleteMarkers // []) | length' "$TEMP_DIR/versions.json") || return $?
@@ -126,12 +115,12 @@ prepare_probe() {
     envsubst '${BUCKET}' < "$SCRIPT_DIR/probe.crn" > "$PROBE_DIR/main.crn"
     cd "$PROBE_DIR" || return $?
     prepare_work_dir "$PROBE_DIR"
-    required_step "step3: init backend probe" with_account_creds "$CARINA_BIN" init .
+    required_step "step3: init backend probe" "$CARINA_BIN" init .
 }
 
 read_bucket_status() {
     local output
-    if output=$(with_account_creds aws s3api head-bucket --bucket "$BUCKET" \
+    if output=$(with_account_profile "$AWS_PROFILE" aws s3api head-bucket --bucket "$BUCKET" \
         --region "$REGION" 2>&1); then
         BUCKET_EXISTS=true
     elif grep -Eq 'An error occurred \((404|NotFound|NoSuchBucket)\) when calling the HeadBucket operation:' <<< "$output"; then
@@ -161,7 +150,7 @@ settle_fixture() {
     # the registry verifies empty state and releases the fixture.
     local deadline=$((SECONDS + 60))
     while true; do
-        if with_account_creds "$CARINA_BIN" state refresh . && \
+        if "$CARINA_BIN" state refresh . && \
            release_acceptance_work_dir "$WORK_DIR"; then
             ACTIVE_WORK_DIR=""
             return 0

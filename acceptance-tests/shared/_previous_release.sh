@@ -3,6 +3,8 @@
 # this file; the copies must stay in sync. Keep repository paths, crate names,
 # and helper output variable names parameterized. Sourcing has no side effects.
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_account_creds.sh"
+
 carina_previous_release_enabled() {
     [ "${CARINA_PREVIOUS_RELEASE:-}" = 1 ]
 }
@@ -111,13 +113,13 @@ carina_previous_release_prepare() {
     fi
     local provider_repository carina_repository repository provider_crate="$2"
     local candidate_version="" metadata carina_tag provider_tag provider_version provider_details
-    local carina_worktree provider_worktree
+    local carina_worktree provider_worktree carina_name=carina
     local previous_bin="${CARINA_PREVIOUS_BIN:-}" previous_wasm="${CARINA_PREVIOUS_PROVIDER_WASM:-}"
     local previous_awscc_wasm="${CARINA_PREVIOUS_AWSCC_WASM:-}"
     local bin_origin="local build" wasm_origin="local build"
 
     provider_repository=$(_carina_previous_release_repository_root "$1") || return 1
-    carina_repository=$(_carina_previous_release_repository_root "${CARINA_REPO:-$(resolve_sibling_base)/carina}") || return 1
+    carina_repository=$(_carina_previous_release_repository_root "${CARINA_REPO:-$(resolve_sibling_base)/$carina_name}") || return 1
     # Validate overrides before doing any worktree or build work.
     if [ -n "$previous_bin" ]; then
         _carina_previous_release_file "$previous_bin" executable previous_bin CARINA_PREVIOUS_BIN || return 1
@@ -147,6 +149,7 @@ carina_previous_release_prepare() {
 
     metadata=$(python3 - "$carina_repository" "$provider_repository" "$candidate_version" \
         "${CARINA_PREVIOUS_TAG:-}" "${CARINA_PREVIOUS_PROVIDER_TAG:-}" "$previous_bin" <<'PY'
+import os
 import re
 import subprocess
 import sys
@@ -238,7 +241,13 @@ try:
     except subprocess.CalledProcessError:
         raise ValueError(f"previous carina tag not found: {carina_tag}") from None
     if previous_bin:
-        reported = subprocess.check_output([previous_bin, "--version"], text=True, stderr=subprocess.PIPE).strip()
+        version_env = os.environ.copy()
+        version_env.pop("AWS_PROFILE", None)
+        version_env.pop("AWS_DEFAULT_PROFILE", None)
+        version_env["AWS_CONFIG_FILE"] = "/dev/null"
+        version_env["AWS_SHARED_CREDENTIALS_FILE"] = "/dev/null"
+        reported = subprocess.check_output([previous_bin, "--version"], text=True,
+                                           stderr=subprocess.PIPE, env=version_env).strip()
         match = re.match(r"^carina\s+(\S+)(?:\s|$)", reported)
         if not match or match[1] != carina_tag.removeprefix("v"):
             raise ValueError(f"CARINA_PREVIOUS_BIN version does not match selected tag {carina_tag}: {reported!r}")
@@ -312,7 +321,7 @@ PY
             return 1
         }
         _carina_previous_release_build "$carina_repository" "$carina_tag" "$carina_worktree" \
-            release/carina previous_bin build --release -p carina-cli || return 1
+            "release/$carina_name" previous_bin build --release -p carina-cli || return 1
     fi
     if [ -z "$previous_wasm" ]; then
         _carina_previous_release_worktree "$provider_repository" "$provider_tag" provider_worktree || return 1
@@ -341,6 +350,7 @@ PY
     if [ -n "$provider_details" ]; then
         printf '%s\n' "$provider_details"
     fi
+    carina_install_previous_account_creds_shim
 }
 
 # Replace only the source/version lines inserted at the start of the provider

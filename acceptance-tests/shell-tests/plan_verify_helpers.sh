@@ -2,6 +2,7 @@
 # Test plan verification and helper counters without real carina or AWS.
 
 set -euo pipefail
+unset AWS_PROFILE AWS_DEFAULT_PROFILE
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHARED_DIR="$SCRIPT_DIR/../shared"

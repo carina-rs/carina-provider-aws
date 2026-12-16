@@ -66,6 +66,6 @@ required_step "assert: versions remain after interruption" test "$TOTAL_COUNT" -
 required_step "assert: versions removed before interruption" test "$TOTAL_COUNT" -lt 10000
 
 required_step "step4: rerun bucket-delete --force" \
-    with_account_creds "$CARINA_BIN" state bucket-delete --force "$BUCKET" .
+    "$CARINA_BIN" state bucket-delete --force "$BUCKET" .
 
 finish_bucket_test
