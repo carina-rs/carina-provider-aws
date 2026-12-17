@@ -3,8 +3,8 @@ use carina_core::schema::{ValidatedConfigSchema, ValidatedResourceSchema};
 use carina_plugin_sdk::types::*;
 use carina_plugin_sdk::{
     CarinaProvider, CreateAttempt, CreateStep, CreateVerdict, DeleteOutcome, Never, Pending,
-    PendingDelete, PlanOp, Poll, PollVerdict, ProviderSchemaCache, Resume, ResumeStep,
-    ResumeVerdict, dispatch_custom_type_validation, provider_schema_to_json,
+    PendingDelete, Poll, PollVerdict, ProviderSchemaCache, Resume, ResumeStep, ResumeVerdict,
+    dispatch_custom_type_validation, provider_schema_to_json,
 };
 use std::collections::BTreeMap;
 
@@ -129,13 +129,6 @@ impl CarinaProvider for SchemaProvider {
         _request: DeleteRequest,
         _pending: PendingDelete<Self::DeleteToken>,
     ) -> Result<DeleteOutcome<Self::DeleteToken>, ProviderError> {
-        panic!("schema-only test provider")
-    }
-    fn required_permissions(
-        &self,
-        _id: &ResourceId,
-        _op: PlanOp,
-    ) -> Result<Vec<String>, ProviderError> {
         panic!("schema-only test provider")
     }
 }

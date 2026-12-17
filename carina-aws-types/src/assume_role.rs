@@ -8,9 +8,6 @@ use aws_credential_types::{
     Credentials, credential_feature::AwsCredentialFeature, provider::error::CredentialsError,
 };
 use aws_smithy_types::error::metadata::ProvideErrorMetadata;
-use carina_plugin_sdk::protected_material::{
-    AwsSessionFuture, AwsSessionMaterial, AwsSessionSource,
-};
 
 use crate::common::ServiceErrorCode;
 use crate::sdk::sts::StsClient;
@@ -266,12 +263,6 @@ impl GuardedAssumeRoleProvider {
 // This client only issues AssumeRole, which has no idempotency trait or token.
 fn sts_idempotency(_: &str) -> Idempotency {
     Idempotency::NotIdempotent
-}
-
-impl AwsSessionSource for GuardedAssumeRoleProvider {
-    fn current_session(&self) -> AwsSessionFuture<'_> {
-        Box::pin(async move { self.credentials().await.map(AwsSessionMaterial::new) })
-    }
 }
 
 impl From<GuardedAssumeRoleProvider> for crate::AwsCredentialsSource {

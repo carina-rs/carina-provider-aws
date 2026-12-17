@@ -2,18 +2,14 @@
 
 use std::{future::Future, sync::Arc};
 
-#[cfg(not(target_arch = "wasm32"))]
 use aws_credential_types::provider::{ProvideCredentials, SharedCredentialsProvider};
 use aws_credential_types::{Credentials, provider::error::CredentialsError};
 use aws_smithy_runtime_api::client::behavior_version::BehaviorVersion;
 use aws_smithy_types::{retry::RetryConfig, timeout::TimeoutConfig};
 use aws_types::{SdkConfig, region::Region};
-#[cfg(any(target_arch = "wasm32", test, feature = "test-utils"))]
+#[cfg(target_arch = "wasm32")]
 use carina_plugin_sdk::wasi_http::AwsSdkParts;
-use carina_plugin_sdk::{
-    ProviderDiagnostics,
-    protected_material::{AwsSessionFuture, AwsSessionMaterial, AwsSessionSource},
-};
+use carina_plugin_sdk::{ProviderDiagnostics, protected_material::SecretMaterial};
 use futures::future::BoxFuture;
 
 type CredentialsLoad =
@@ -21,16 +17,9 @@ type CredentialsLoad =
 
 /// A refreshing source of complete SDK credentials, never a signing provider.
 ///
-/// Host credentials, guarded AssumeRole and explicit credentials convert with
-/// `Into`. Use `new` for another refreshing source. WASM always registers each
-/// generation through `AwsSdkParts` before it can reach a signer.
-///
-/// ```
-/// use carina_aws_types::AwsCredentialsSource;
-/// use carina_plugin_sdk::protected_material::AwsSessionSource;
-/// fn requires_source<T: AwsSessionSource>() {}
-/// requires_source::<AwsCredentialsSource>();
-/// ```
+/// Guarded AssumeRole and explicit credentials convert with `Into`. Use `new`
+/// for another refreshing source. `AwsSdkConfig` registers every generation
+/// before it can reach a signer on any target.
 ///
 /// A source cannot be installed directly as a signing credentials provider:
 ///
@@ -69,26 +58,42 @@ impl From<Credentials> for AwsCredentialsSource {
     }
 }
 
-impl AwsSessionSource for AwsCredentialsSource {
-    fn current_session(&self) -> AwsSessionFuture<'_> {
-        let credentials = self.credentials();
-        Box::pin(async move { credentials.await.map(AwsSessionMaterial::new) })
+/// Registers the current generation before making it available for signing.
+struct RegisteringCredentialsProvider {
+    source: AwsCredentialsSource,
+    diagnostics: ProviderDiagnostics,
+}
+
+impl std::fmt::Debug for RegisteringCredentialsProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<AWS registering credentials provider>")
     }
 }
 
-// Native providers are trusted host code. This adapter cannot exist in guests.
-#[cfg(all(not(target_arch = "wasm32"), not(any(test, feature = "test-utils"))))]
-#[derive(Debug)]
-struct NativeSourceCredentials(AwsCredentialsSource);
-#[cfg(all(not(target_arch = "wasm32"), not(any(test, feature = "test-utils"))))]
-impl ProvideCredentials for NativeSourceCredentials {
+impl ProvideCredentials for RegisteringCredentialsProvider {
     fn provide_credentials<'a>(
         &'a self,
     ) -> aws_credential_types::provider::future::ProvideCredentials<'a>
     where
         Self: 'a,
     {
-        aws_credential_types::provider::future::ProvideCredentials::new(self.0.credentials())
+        aws_credential_types::provider::future::ProvideCredentials::new(async {
+            let credentials = self.source.credentials().await?;
+            for value in [
+                Some(credentials.access_key_id()),
+                Some(credentials.secret_access_key()),
+                credentials.session_token(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                self.diagnostics
+                    .register_secret(SecretMaterial::new(value.to_owned()))
+                    .map_err(CredentialsError::provider_error)?;
+            }
+            // Return the original credentials, including all SDK metadata.
+            Ok(credentials)
+        })
     }
 }
 
@@ -116,37 +121,28 @@ pub struct AwsSdkConfig {
 
 impl std::fmt::Debug for AwsSdkConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AwsSdkConfig")
-            .field("config", &self.config)
-            .finish_non_exhaustive()
+        f.debug_struct("AwsSdkConfig").finish_non_exhaustive()
     }
 }
 
 impl AwsSdkConfig {
-    /// Replace the input configuration's credentials with this source. WASM also
-    /// replaces its transport with the paired WASI transport. Native tests retain
-    /// their explicit emulator transport after installing the registration pair.
+    /// Replace credentials with a registering provider on every target. WASM
+    /// also installs WASI HTTP; native tests retain their emulator transport.
     pub fn from_source(
         config: SdkConfig,
         source: impl Into<AwsCredentialsSource>,
         diagnostics: ProviderDiagnostics,
     ) -> Self {
-        let source = source.into();
-        #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test-utils")))]
-        let http_client = config.http_client();
-        #[cfg(any(target_arch = "wasm32", test, feature = "test-utils"))]
-        let builder = AwsSdkParts::new(source, diagnostics.clone()).apply(config.into_builder());
-        #[cfg(all(not(target_arch = "wasm32"), not(any(test, feature = "test-utils"))))]
         let builder = config
             .into_builder()
-            .credentials_provider(SharedCredentialsProvider::new(NativeSourceCredentials(
-                source,
-            )));
-        #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test-utils")))]
-        let builder = match http_client {
-            Some(client) => builder.http_client(client),
-            None => builder,
-        };
+            .credentials_provider(SharedCredentialsProvider::new(
+                RegisteringCredentialsProvider {
+                    source: source.into(),
+                    diagnostics: diagnostics.clone(),
+                },
+            ));
+        #[cfg(target_arch = "wasm32")]
+        let builder = AwsSdkParts::new(diagnostics.clone()).apply(builder);
         Self {
             config: builder.build(),
             diagnostics,
@@ -208,70 +204,31 @@ impl AwsSdkConfig {
     }
 }
 
-/// Load bounded SDK settings with one API on every target. WASM defaults to the
-/// host import and installs only the `AwsSdkParts` registration/transport pair.
-/// Native production keeps aws-config's default chain; source overrides use a
-/// private native adapter. Native tests exercise the real registration pair too.
+/// Load bounded SDK settings using an explicit credentials source on every target.
+/// WASM supplies WASI HTTP; no target falls back to a default credential chain.
 pub async fn load_sdk_config(
     region: Region,
     timeout_config: TimeoutConfig,
     retry_config: RetryConfig,
     diagnostics: ProviderDiagnostics,
-    credentials_source: Option<AwsCredentialsSource>,
+    source: AwsCredentialsSource,
 ) -> AwsSdkConfig {
-    let loader = aws_config::defaults(BehaviorVersion::latest())
-        .region(region.clone())
+    let mut paired = AwsSdkConfig::from_source(SdkConfig::builder().build(), source, diagnostics);
+    let mut loader = aws_config::defaults(BehaviorVersion::latest())
+        .region(region)
         .timeout_config(timeout_config)
-        .retry_config(retry_config);
-    #[cfg(any(target_arch = "wasm32", test, feature = "test-utils"))]
-    {
-        #[cfg(target_arch = "wasm32")]
-        let source = wasm_source(credentials_source);
-        #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test-utils")))]
-        let source = match credentials_source {
-            Some(source) => source,
-            None => sdk_credentials_source(Some(SharedCredentialsProvider::new(
-                aws_config::default_provider::credentials::DefaultCredentialsChain::builder()
-                    .region(region)
-                    .build()
-                    .await,
-            ))),
-        };
-        let mut paired =
-            AwsSdkConfig::from_source(SdkConfig::builder().build(), source, diagnostics);
-        // Supply the pair through the loader's existing overrides. Loading must
-        // use the same transport and registering credentials provider as signing.
-        let http_client = paired
-            .config
-            .http_client()
-            .expect("AwsSdkParts installs transport");
-        let credentials = paired
-            .config
-            .credentials_provider()
-            .expect("AwsSdkParts installs credentials");
-        paired.config = loader
-            .http_client(http_client)
-            .credentials_provider(credentials)
-            .load()
-            .await;
-        paired
+        .retry_config(retry_config)
+        .credentials_provider(
+            paired
+                .config
+                .credentials_provider()
+                .expect("credentials are installed"),
+        );
+    if let Some(http_client) = paired.config.http_client() {
+        loader = loader.http_client(http_client);
     }
-    #[cfg(all(not(target_arch = "wasm32"), not(any(test, feature = "test-utils"))))]
-    {
-        let loader = match credentials_source {
-            Some(source) => loader.credentials_provider(NativeSourceCredentials(source)),
-            None => loader,
-        };
-        AwsSdkConfig {
-            config: loader.load().await,
-            diagnostics,
-        }
-    }
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-fn wasm_source(override_source: Option<AwsCredentialsSource>) -> AwsCredentialsSource {
-    override_source.unwrap_or_else(|| crate::HostCredentialsSource::default().into())
+    paired.config = loader.load().await;
+    paired
 }
 
 #[cfg(test)]
@@ -290,38 +247,72 @@ mod tests {
         time::{Duration, UNIX_EPOCH},
     };
 
+    #[test]
+    fn registering_provider_debug_never_exposes_keys() {
+        let inputs = carina_core::provider::ProviderValidationInputs::for_schema("aws");
+        let provider = RegisteringCredentialsProvider {
+            source: Credentials::new(
+                "private-access-fixture",
+                "private-secret-fixture",
+                Some("private-token-fixture".into()),
+                None,
+                "debug-test",
+            )
+            .into(),
+            diagnostics: ProviderDiagnostics::for_validation(&inputs),
+        };
+        let debug = format!("{provider:?}");
+        for value in [
+            "private-access-fixture",
+            "private-secret-fixture",
+            "private-token-fixture",
+        ] {
+            assert!(!debug.contains(value));
+        }
+    }
+
     #[tokio::test]
-    async fn review_round1_wasm_loader_defaults_to_host_credentials() {
-        let session = ProviderPlan::state_only().test_session("aws", None, None);
-        let selected = AwsSdkConfig::from_source(
+    async fn registration_preserves_complete_credentials() {
+        let inputs = carina_core::provider::ProviderValidationInputs::for_schema("aws");
+        let mut credentials = Credentials::builder()
+            .access_key_id("metadata-access-fixture")
+            .secret_access_key("metadata-secret-fixture")
+            .session_token("metadata-token-fixture")
+            .expiry(UNIX_EPOCH + Duration::from_secs(2_000_000_000))
+            .account_id("111111111111")
+            .provider_name("metadata-test")
+            .build();
+        credentials
+            .get_property_mut_or_default::<Vec<String>>()
+            .push("custom-property".into());
+        let config = AwsSdkConfig::from_source(
             SdkConfig::builder().build(),
-            wasm_source(None),
-            ProviderDiagnostics::from_session(&session),
+            credentials,
+            ProviderDiagnostics::for_validation(&inputs),
         );
-        let error = selected
+        let returned = config
             .sdk_config()
             .credentials_provider()
             .unwrap()
             .provide_credentials()
             .await
-            .unwrap_err();
-        assert!(
-            error
-                .source()
-                .unwrap()
-                .is::<carina_plugin_sdk::aws_credentials::AwsCredentialError>()
+            .unwrap();
+        assert_eq!(returned.access_key_id(), "metadata-access-fixture");
+        assert_eq!(returned.secret_access_key(), "metadata-secret-fixture");
+        assert_eq!(returned.session_token(), Some("metadata-token-fixture"));
+        assert_eq!(
+            returned.expiry(),
+            Some(UNIX_EPOCH + Duration::from_secs(2_000_000_000))
         );
-        assert!(
-            error
-                .source()
-                .unwrap()
-                .to_string()
-                .contains("wasm32 AWS-kind provider guests")
+        assert_eq!(returned.account_id().unwrap().as_str(), "111111111111");
+        assert_eq!(
+            returned.get_property::<Vec<String>>().unwrap(),
+            &["custom-property"]
         );
     }
 
     #[tokio::test]
-    async fn review_round1_wasm_loader_keeps_credentials_override() {
+    async fn explicit_credentials_source_is_used() {
         let session = ProviderPlan::state_only().test_session("aws", None, None);
         let credentials = Credentials::new(
             "override-access-key",
@@ -333,7 +324,7 @@ mod tests {
         let source = AwsCredentialsSource::from(credentials);
         let selected = AwsSdkConfig::from_source(
             SdkConfig::builder().build(),
-            wasm_source(Some(source)),
+            source,
             ProviderDiagnostics::from_session(&session),
         );
         let credentials = selected

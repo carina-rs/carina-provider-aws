@@ -1,5 +1,5 @@
 //! Provider-level `assume_role` block: chain `sts:AssumeRole` on top of
-//! the base credentials (host-supplied on wasm32, the default chain natively)
+//! the base credentials from the declared key attributes
 //! so cross-account workflows can be expressed in `.crn`.
 //!
 //! Mirrors the Terraform AWS provider's `assume_role` block. The MVP

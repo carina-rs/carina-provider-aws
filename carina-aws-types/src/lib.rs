@@ -5,12 +5,12 @@
 //! schema config structs) remain in their respective crates.
 //!
 //! Credential sources return each current session generation and optional expiry.
-//! [`AwsSdkConfig`] installs them through the SDK's `AwsSdkParts` on WASM and
-//! in native tests, registering each generation before returning signing
-//! credentials. Complete SDK credentials retain their expiry, account ID, provider
-//! name and properties through registration. Native production keeps aws-config's
-//! default loader; explicit overrides use a private native-only adapter. Both
-//! targets use [`AwsCredentialsSource`] and [`load_sdk_config`]. Service handles
+//! [`AwsSdkConfig`] registers each generation before returning signing credentials
+//! on every target. Complete SDK credentials retain their expiry, account ID,
+//! provider name and properties through registration. WASM also installs the
+//! WASI HTTP transport through `AwsSdkParts`. All targets require an explicit
+//! [`AwsCredentialsSource`] for [`load_sdk_config`]. Shared declared-key handling
+//! validates the base keys before any SDK work. Service handles
 //! retain the provider session's diagnostics for typed retry warnings.
 
 //! Unchecked enum relabeling and value installation are not public APIs.
@@ -40,7 +40,7 @@ mod member_identity_tests;
 mod assume_role;
 mod catalog;
 mod common;
-mod host_credentials;
+mod declared_keys;
 mod identity_definition;
 pub mod kms_reference;
 mod read_back;
@@ -59,7 +59,7 @@ pub mod __private {
 pub use assume_role::{AssumeRoleFailure, GuardedAssumeRoleProvider};
 pub use catalog::*;
 pub use common::*;
-pub use host_credentials::HostCredentialsSource;
+pub use declared_keys::{MissingAwsKeys, with_aws_credential_attributes};
 pub use read_back::ReadBackPredicate;
 pub use sdk_config::{AwsCredentialsSource, AwsSdkConfig, load_sdk_config};
 pub use services::*;

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test local-provider trust and egress consent setup without invoking carina or AWS.
+# Test local-provider credential and egress consent setup without invoking carina or AWS.
 #
 # Usage:
 #   bash acceptance-tests/shell-tests/trusted_local_provider.sh
@@ -43,7 +43,7 @@ read_exported_access() {
     local working_dir="$1"
     local aws_wasm="$2"
     local awscc_wasm="$3"
-    local operator_trust="$4"
+    local operator_credentials="$4"
     local operator_acceptance="$5"
     local config_file="${6:-}"
     local aws_block
@@ -58,12 +58,13 @@ read_exported_access() {
         else
             unset _TEST_AWSCC_WASM
         fi
+        unset CARINA_TRUST_LOCAL_PROVIDER CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_AWSCC_WASM
         # Operator settings are consumed by the sourced provider environment.
-        if [ -n "$operator_trust" ]; then
+        if [ -n "$operator_credentials" ]; then
             # shellcheck disable=SC2034
-            CARINA_TRUST_LOCAL_PROVIDER="$operator_trust"
+            CARINA_ACCEPT_CREDENTIALS="$operator_credentials"
         else
-            unset CARINA_TRUST_LOCAL_PROVIDER
+            unset CARINA_ACCEPT_CREDENTIALS
         fi
         if [ -n "$operator_acceptance" ]; then
             # shellcheck disable=SC2034
@@ -93,8 +94,12 @@ read_exported_access() {
             rm -rf "$injected_dir"
         fi
 
+        [ -z "${CARINA_TRUST_LOCAL_PROVIDER:-}" ] || {
+            echo "current providers must not receive legacy trust grants" >&2
+            return 1
+        }
         # A fresh process sees only exported variables, just like carina does.
-        bash -c 'printf "%s\n%s\n" "$CARINA_TRUST_LOCAL_PROVIDER" "$CARINA_ACCEPT_EGRESS"'
+        bash -c 'printf "%s\n%s\n" "$CARINA_ACCEPT_CREDENTIALS" "$CARINA_ACCEPT_EGRESS"'
     )
 }
 
@@ -131,11 +136,11 @@ assert_rejected_provider_path() {
 }
 
 actual="$(read_exported_access "$WORK_DIR" "$AWS_WASM" "" "" "")"
-expected="$AWS_WASM=aws"$'\n'"file://$AWS_WASM"
+expected="file://$AWS_WASM"$'\n'"file://$AWS_WASM"
 assert_equal "single provider" "$expected" "$actual"
 
 actual="$(read_exported_access "$WORK_DIR" "$AWS_WASM" "$AWSCC_WASM" "" "" "$MIXED_CRN")"
-expected="$AWS_WASM=aws:$AWSCC_WASM=aws"$'\n'"file://$AWS_WASM,file://$AWSCC_WASM"
+expected="file://$AWS_WASM,file://$AWSCC_WASM"$'\n'"file://$AWS_WASM,file://$AWSCC_WASM"
 assert_equal "two providers" "$expected" "$actual"
 
 INJECTION_DIR="$WORK_DIR/upstream-source"
@@ -153,7 +158,7 @@ CRN
 (
     CARINA_BIN=true
     _TEST_AWS_WASM="$AWS_WASM"
-    unset _TEST_AWSCC_WASM CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_EGRESS
+    unset _TEST_AWSCC_WASM CARINA_ACCEPT_CREDENTIALS CARINA_ACCEPT_EGRESS
     # shellcheck source=../shared/_helpers.sh
     source "$HELPERS_SH"
 
@@ -171,13 +176,13 @@ CRN
 echo "PASS: provider injection with upstream source remains idempotent"
 
 actual="$(read_exported_access "$WORK_DIR" "relative/aws.wasm" "" "" "")"
-expected="$RELATIVE_AWS_WASM=aws"$'\n'"file://$RELATIVE_AWS_WASM"
+expected="file://$RELATIVE_AWS_WASM"$'\n'"file://$RELATIVE_AWS_WASM"
 assert_equal "relative provider path" "$expected" "$actual"
 
-operator_trust="$OPERATOR_WASM=github"
+operator_credentials="file://$OPERATOR_WASM"
 operator_acceptance="github.com/example/provider"
-actual="$(read_exported_access "$WORK_DIR" "$AWS_WASM" "" "$operator_trust" "$operator_acceptance")"
-expected="$operator_trust:$AWS_WASM=aws"$'\n'"$operator_acceptance,file://$AWS_WASM"
+actual="$(read_exported_access "$WORK_DIR" "$AWS_WASM" "" "$operator_credentials" "$operator_acceptance")"
+expected="$operator_credentials,file://$AWS_WASM"$'\n'"$operator_acceptance,file://$AWS_WASM"
 assert_equal "operator preset" "$expected" "$actual"
 
 missing_output=""
@@ -193,17 +198,17 @@ if [[ "$missing_output" != *"configured provider WASM does not exist (_TEST_AWS_
     exit 1
 fi
 
-assert_rejected_provider_path \
-    "provider path containing ':'" "$COLON_AWS_WASM" \
-    "ERROR: _TEST_AWS_WASM provider WASM path contains ':' and cannot be used in CARINA_TRUST_LOCAL_PROVIDER:"
+for provider_path in "$COLON_AWS_WASM" "$COLON_LINK_AWS_WASM"; do
+    actual="$(read_exported_access "$WORK_DIR" "$provider_path" "" "" "")"
+    canonical_path="$(cd "$(dirname "$provider_path")" && pwd -P)/$(basename "$provider_path")"
+    expected="file://$canonical_path"$'\n'"file://$canonical_path"
+    assert_equal "current provider path containing ':'" "$expected" "$actual"
+done
 assert_rejected_provider_path \
     "provider path containing ','" "$COMMA_AWS_WASM" \
-    "ERROR: _TEST_AWS_WASM provider WASM path contains ',' and cannot be used in CARINA_ACCEPT_EGRESS:"
-assert_rejected_provider_path \
-    "canonical symlink target containing ':'" "$COLON_LINK_AWS_WASM" \
-    "ERROR: _TEST_AWS_WASM provider WASM path contains ':' and cannot be used in CARINA_TRUST_LOCAL_PROVIDER:"
+    "ERROR: _TEST_AWS_WASM provider WASM path contains ',' and cannot be used in CARINA_ACCEPT_CREDENTIALS or CARINA_ACCEPT_EGRESS:"
 assert_rejected_provider_path \
     "canonical symlink target containing ','" "$COMMA_LINK_AWS_WASM" \
-    "ERROR: _TEST_AWS_WASM provider WASM path contains ',' and cannot be used in CARINA_ACCEPT_EGRESS:"
+    "ERROR: _TEST_AWS_WASM provider WASM path contains ',' and cannot be used in CARINA_ACCEPT_CREDENTIALS or CARINA_ACCEPT_EGRESS:"
 
-echo "PASS: trusted local provider grants and egress consent"
+echo "PASS: local provider credential and egress consent"

@@ -667,6 +667,13 @@ impl CarinaProvider for AwsProcessProvider {
     ) -> Result<proto::ReferenceScope, proto::ProviderError> {
         use carina_provider_aws::services::sts::account_guard::extract_string_list;
         use carina_provider_aws::services::sts::assume_role::extract_assume_role;
+        let source = carina_aws_types::AwsCredentialsSource::from_declared_keys("aws", |name| {
+            match attrs.get(name) {
+                Some(proto::Value::String(value)) => Some(value.as_str()),
+                _ => None,
+            }
+        })
+        .map_err(|error| CoreProviderError::invalid_input(error.to_string()))?;
         let core_attrs: carina_core::parser::ConfigurationAttributes<_> =
             protocol_convert::protocol_to_core_value_map(attrs)
                 .map_err(|error| {
@@ -690,6 +697,7 @@ impl CarinaProvider for AwsProcessProvider {
             forbidden,
             assume_role,
             diagnostics,
+            source,
         ));
         // Run the account guard before we accept this provider — fails
         // fast (before any read/plan/apply) when the credentials in use
@@ -717,14 +725,6 @@ impl CarinaProvider for AwsProcessProvider {
 
     fn identity_attributes(&self) -> Vec<String> {
         vec!["region".to_string()]
-    }
-
-    fn required_permissions(
-        &self,
-        _id: &proto::ResourceId,
-        _op: carina_plugin_sdk::PlanOp,
-    ) -> Result<Vec<String>, proto::ProviderError> {
-        Ok(Vec::new())
     }
 
     fn read(
@@ -1073,8 +1073,13 @@ fn main() {
 #[cfg(target_arch = "wasm32")]
 carina_plugin_sdk::export_provider!(
     AwsProcessProvider,
-    aws,
+    http,
     egress: ["**.amazonaws.com", "**.amazonaws.com.cn"],
+    credentials: {
+        access_key_id: ["AWS_ACCESS_KEY_ID"],
+        secret_access_key: ["AWS_SECRET_ACCESS_KEY"],
+        session_token: ["AWS_SESSION_TOKEN"]
+    }
 );
 
 #[cfg(target_arch = "wasm32")]
@@ -1091,6 +1096,22 @@ mod tests {
     };
     use carina_plugin_sdk::types::{TypeIdentity as WireTypeIdentity, ValidatorType};
     use carina_plugin_sdk::{ProviderSchemaCache, dispatch_custom_type_validation};
+
+    #[test]
+    fn initialize_without_declared_keys_fails_before_http() {
+        let mut process = AwsProcessProvider::new();
+        let error = process
+            .initialize(&BTreeMap::new())
+            .expect_err("missing keys must reject initialization");
+        assert_eq!(
+            error.to_wire().message,
+            "provider aws: no AWS credentials: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are not set.\n\
+Providers read keys only from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN; a profile named in AWS_PROFILE is not used by providers, even though the S3 state backend can use it.\n\
+Export the keys first, for example:\n  eval \"$(aws configure export-credentials --profile <profile> --format env)\"\n\
+or run carina under `aws-vault exec <profile> --`."
+        );
+        assert!(process.provider.is_none());
+    }
 
     #[test]
     fn vpn_gateway_legacy_asn_validation_dispatches_through_sdk_bridge() {

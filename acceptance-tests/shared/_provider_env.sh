@@ -1,6 +1,6 @@
 #!/bin/bash
 # Resolve the local provider WASM paths used by the acceptance harness, grant
-# those exact files AWS-family trust, and accept their declared egress for every
+# those exact files credential consent, and accept their declared egress for every
 # carina subprocess.
 #
 # Callers must set PROJECT_ROOT and define resolve_sibling_base before sourcing
@@ -11,6 +11,7 @@ _TEST_AWS_WASM="${_TEST_AWS_WASM:-$PROJECT_ROOT/target/wasm32-wasip2/release/car
 _TEST_AWSCC_WASM="${_TEST_AWSCC_WASM:-}"
 _TEST_OPERATOR_TRUST_LOCAL_PROVIDER="${CARINA_TRUST_LOCAL_PROVIDER:-}"
 _TEST_OPERATOR_ACCEPT_EGRESS="${CARINA_ACCEPT_EGRESS:-}"
+_TEST_OPERATOR_ACCEPT_CREDENTIALS="${CARINA_ACCEPT_CREDENTIALS:-}"
 
 PROVIDER_VERSION=$(grep '^version = ' "$PROJECT_ROOT/Cargo.toml" | head -1 | sed 's/version = "\(.*\)"/\1/')
 
@@ -43,12 +44,12 @@ resolve_provider_wasm_path() {
 
     provider_dir="$(cd "$(dirname "$configured_path")" && pwd -P)"
     configured_path="$provider_dir/$(basename "$configured_path")"
-    if [[ "$configured_path" == *:* ]]; then
+    if [[ "$variable_name" == CARINA_PREVIOUS_* && "$configured_path" == *:* ]]; then
         echo "ERROR: $variable_name provider WASM path contains ':' and cannot be used in CARINA_TRUST_LOCAL_PROVIDER: $configured_path" >&2
         return 1
     fi
     if [[ "$configured_path" == *,* ]]; then
-        echo "ERROR: $variable_name provider WASM path contains ',' and cannot be used in CARINA_ACCEPT_EGRESS: $configured_path" >&2
+        echo "ERROR: $variable_name provider WASM path contains ',' and cannot be used in CARINA_ACCEPT_CREDENTIALS or CARINA_ACCEPT_EGRESS: $configured_path" >&2
         return 1
     fi
     printf -v "$variable_name" '%s' "$configured_path"
@@ -59,6 +60,7 @@ export_local_provider_trust() {
     local configured_path
     local accepted_sources=""
     local grants=""
+    local credential_sources=""
 
     for variable_name in _TEST_AWS_WASM _TEST_AWSCC_WASM CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_AWSCC_WASM; do
         resolve_provider_wasm_path "$variable_name" || return 1
@@ -67,14 +69,23 @@ export_local_provider_trust() {
     for variable_name in _TEST_AWS_WASM _TEST_AWSCC_WASM CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_AWSCC_WASM; do
         configured_path="${!variable_name:-}"
         if [ -n "$configured_path" ]; then
-            grants="${grants:+$grants:}$configured_path=aws"
+            if [[ "$variable_name" == CARINA_PREVIOUS_* ]]; then
+                # Previous-release carina still requires legacy AWS-family trust.
+                grants="${grants:+$grants:}$configured_path=aws"
+            else
+                credential_sources="${credential_sources:+$credential_sources,}file://$configured_path"
+            fi
             accepted_sources="${accepted_sources:+$accepted_sources,}file://$configured_path"
         fi
     done
 
-    CARINA_TRUST_LOCAL_PROVIDER="${_TEST_OPERATOR_TRUST_LOCAL_PROVIDER}${_TEST_OPERATOR_TRUST_LOCAL_PROVIDER:+:}$grants"
+    CARINA_TRUST_LOCAL_PROVIDER="$_TEST_OPERATOR_TRUST_LOCAL_PROVIDER"
+    if [ -n "$grants" ]; then
+        CARINA_TRUST_LOCAL_PROVIDER="${CARINA_TRUST_LOCAL_PROVIDER}${CARINA_TRUST_LOCAL_PROVIDER:+:}$grants"
+    fi
+    CARINA_ACCEPT_CREDENTIALS="${_TEST_OPERATOR_ACCEPT_CREDENTIALS}${_TEST_OPERATOR_ACCEPT_CREDENTIALS:+,}$credential_sources"
     CARINA_ACCEPT_EGRESS="${_TEST_OPERATOR_ACCEPT_EGRESS}${_TEST_OPERATOR_ACCEPT_EGRESS:+,}$accepted_sources"
-    export CARINA_ACCEPT_EGRESS CARINA_TRUST_LOCAL_PROVIDER
+    export CARINA_ACCEPT_EGRESS CARINA_ACCEPT_CREDENTIALS CARINA_TRUST_LOCAL_PROVIDER
 }
 
 ensure_awscc_wasm() {

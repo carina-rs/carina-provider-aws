@@ -15,7 +15,7 @@ use carina_plugin_sdk::types::{
 };
 use carina_plugin_sdk::{
     CarinaProvider, CreateAttempt, CreateStep, CreateVerdict, DeleteOutcome, Never, Pending,
-    PendingDelete, PlanOp, Poll, PollRequest, PollVerdict, ProviderSchemaCache, Resume, ResumeStep,
+    PendingDelete, Poll, PollRequest, PollVerdict, ProviderSchemaCache, Resume, ResumeStep,
     ResumeVerdict, UpdateOutcome, dispatch_custom_type_validation,
 };
 
@@ -153,14 +153,6 @@ impl CarinaProvider for MatcherProvider {
         _pending: PendingDelete<Never>,
     ) -> Result<DeleteOutcome<Never>, ProviderError> {
         unreachable!("schema-only provider")
-    }
-
-    fn required_permissions(
-        &self,
-        _id: &ResourceId,
-        _op: PlanOp,
-    ) -> Result<Vec<String>, ProviderError> {
-        Ok(vec![])
     }
 }
 
