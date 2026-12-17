@@ -39,8 +39,8 @@ Providers do not use profiles, SSO or a default credential chain. `AWS_PROFILE`
 can still select credentials for the S3 state backend. Export keys before running
 Carina with `eval "$(aws configure export-credentials --profile <profile> --format env)"`
 or run `aws-vault exec <profile> -- carina plan`.
-Local `file://` sources need credential consent at `carina init` through
-`CARINA_ACCEPT_CREDENTIALS`, independently of `CARINA_ACCEPT_EGRESS`.
+Local `file://` sources need credential consent at `carina init` (prompt,
+`--accept-credentials` or `CARINA_ACCEPT_CREDENTIALS`), independently of egress consent.
 
 `AwsCredentialsSource::from_declared_keys` validates the key pair before SDK work.
 The shared schema helper declares the three Optional secret attributes.
