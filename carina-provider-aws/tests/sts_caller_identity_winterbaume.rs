@@ -29,9 +29,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use aws_smithy_types::retry::RetryConfig;
-use carina_core::effect::PlanOp;
 use carina_core::provider::{Provider, ProviderReadyDataSource};
-use carina_core::resource::{ConcreteValue, DataSource, ResourceId, Value};
+use carina_core::resource::{ConcreteValue, DataSource, Value};
 use carina_provider_aws::{AwsNormalizer, AwsProvider, BoundedSdkConfig};
 use winterbaume_core::{MockAws, MockRequest, MockResponse, MockService};
 use winterbaume_sts::StsService;
@@ -104,28 +103,6 @@ fn ready_data_source_for_test(resource: DataSource) -> ProviderReadyDataSource {
                 .expect("test data source should pass checked provider preparation")
         },
     )
-}
-
-#[tokio::test]
-async fn required_permissions_returns_empty_vec() {
-    let mock = MockAws::builder().with_service(StsService::new()).build();
-    let sdk_config = mock.sdk_config(TEST_REGION).await;
-
-    let provider = AwsProvider::from_sdk_config(
-        TEST_REGION.to_string(),
-        vec![],
-        vec![],
-        &BoundedSdkConfig::for_test(sdk_config),
-    );
-
-    let id = ResourceId::with_provider_identity("aws", "s3.Bucket", "example", None);
-
-    assert_eq!(
-        provider
-            .required_permissions(&id, PlanOp::Create)
-            .expect("required permissions should be available"),
-        Vec::<String>::new()
-    );
 }
 
 #[tokio::test]

@@ -444,13 +444,6 @@ mod guest {
         ) -> Result<SdkDeleteOutcome<Self::DeleteToken>, proto::ProviderError> {
             self.inner.poll_delete(id, _identifier, _request, pending)
         }
-        fn required_permissions(
-            &self,
-            _id: &proto::ResourceId,
-            _op: carina_plugin_sdk::PlanOp,
-        ) -> Result<Vec<String>, proto::ProviderError> {
-            self.inner.required_permissions(_id, _op)
-        }
         fn create(
             &self,
             id: &proto::ResourceId,

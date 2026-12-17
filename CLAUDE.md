@@ -32,35 +32,36 @@ cargo fmt --check
 
 ### AWS Authentication
 
-WASM providers use base credentials resolved by the Carina host's standard AWS
-credential chain. Named profiles and SSO work through the host; select a profile
-with `AWS_PROFILE`. The host supplies credentials and expiry through the typed
-`aws-credentials` import. `HostCredentialsSource` implements `AwsSessionSource`
-and requests the current access key, secret, token and expiry on every lookup.
-`AwsSdkParts::new(source, diagnostics).apply(builder)` installs the registering
-credentials provider and HTTP transport together. Registration must be acknowledged
-before any credential generation reaches the signer, including explicit overrides
-and credentials returned by `GuardedAssumeRoleProvider`. The SDK identity cache
-refreshes using the source's expiry; each refreshed generation is registered too.
-Base credentials sign provider-level `assume_role` calls through the same path.
-Sources wrap complete `aws_credential_types::Credentials` in `AwsSessionMaterial`.
-Registration preserves expiry, account ID, provider name and all credential
-properties, including the STS AssumeRole feature metadata.
+Providers read base keys only from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+and optional `AWS_SESSION_TOKEN`. The host passes them through declared Optional
+secret config attributes: `access_key_id`, `secret_access_key` and `session_token`.
+Providers do not use profiles, SSO or a default credential chain. `AWS_PROFILE`
+can still select credentials for the S3 state backend. Export keys before running
+Carina with `eval "$(aws configure export-credentials --profile <profile> --format env)"`
+or run `aws-vault exec <profile> -- carina plan`.
+Local `file://` sources need credential consent at `carina init` (prompt,
+`--accept-credentials` or `CARINA_ACCEPT_CREDENTIALS`), independently of egress consent.
 
-Carina never starts an interactive login. When an SSO session has expired, run
-`aws sso login --profile <profile>` and retry. Service regions remain explicit
-provider configuration, defaulting to `ap-northeast-1`.
+`AwsCredentialsSource::from_declared_keys` validates the key pair before SDK work.
+The shared schema helper declares the three Optional secret attributes.
+`AwsSdkConfig` installs a private registering credentials provider on every target.
+Each lookup registers the access key ID, secret access key and optional token with
+`ProviderDiagnostics::register_secret` before returning signing credentials.
+Registration failure returns no credentials. Credentials retain their expiry,
+account ID, provider name and properties. This also masks every generation of
+provider-level `assume_role` output. Config-secret registration is idempotent.
 
-Native production builds keep the AWS SDK's default credential chain. Native
-unit and integration tests inject synthetic credentials and transports through
-`AwsSdkConfig::for_test` and exercise the real registration path without AWS calls.
+`AwsSdkParts::new(diagnostics).apply(builder)` installs only the WASI HTTP client.
+Native tests inject synthetic credentials and emulator transports through
+`AwsSdkConfig::for_test` and exercise the same registration path. Service regions
+remain explicit provider configuration, defaulting to `ap-northeast-1`.
 
 ## Crate Structure
 
 - **carina-provider-aws**: The AWS provider implementation. Builds as both a native binary and a WASM component.
 - **carina-codegen-aws**: Code generator that produces resource definitions from AWS Smithy models.
 - **carina-smithy**: Smithy 2.0 JSON AST parser used by the code generator.
-- **carina-aws-types**: Shared AWS-specific types, guarded SDK handles, `HostCredentialsSource`, and `GuardedAssumeRoleProvider`. This crate lives in this repo; `carina-provider-awscc` consumes it by pinning this repository.
+- **carina-aws-types**: Shared AWS-specific types, guarded SDK handles, declared-key handling, `AwsCredentialsSource`, and `GuardedAssumeRoleProvider`. This crate lives in this repo; `carina-provider-awscc` consumes it by pinning this repository.
 
 ## Dependencies on carina (main repo)
 
@@ -113,20 +114,16 @@ Concurrent loads share one pending AssumeRole request, including after a caller
 is cancelled; completed results are left to the consuming SDK identity cache.
 Shared configuration loading uses `carina_aws_types::load_sdk_config`, supplied
 with the provider session's `ProviderDiagnostics` (the guest runtime supplies
-`ProviderDiagnostics::guest()` on WASM). It defaults to `HostCredentialsSource`
-on WASM. The public loader has the same signature on both targets:
-`load_sdk_config(region, timeout, retry, diagnostics, Option<AwsCredentialsSource>)`.
-`AwsCredentialsSource` implements the SDK's `AwsSessionSource` and accepts
-`HostCredentialsSource`, `GuardedAssumeRoleProvider` or complete `Credentials`
-through `Into`. `AwsCredentialsSource::new` accepts a refreshing async callback
-returning `Result<Credentials, CredentialsError>`; it accepts no raw credentials
-provider or HTTP client. Host and AssumeRole sources also implement the SDK trait.
+`ProviderDiagnostics::guest()` on WASM). Its signature is the same on every target:
+`load_sdk_config(region, timeout, retry, diagnostics, AwsCredentialsSource)`.
+The credentials source is required. `AwsCredentialsSource` accepts
+`GuardedAssumeRoleProvider` or complete `Credentials` through `Into`.
+`AwsCredentialsSource::new` accepts a refreshing async callback returning
+`Result<Credentials, CredentialsError>`; it implements no SDK credentials trait.
 
-On WASM the loader receives the configuration paired by `AwsSdkParts` through its
-existing transport and credentials overrides. Native production keeps aws-config's
-default loader and chain; a source override uses a private native-only adapter.
-Native tests and `test-utils` use the real `AwsSdkParts` registration path, with
-`AwsSdkConfig::for_test` as their native-only emulator injection point.
+Every target uses the private registering credentials provider. WASM also installs
+the WASI HTTP transport through `AwsSdkParts`; native tests retain their injected
+emulator transport. `AwsSdkConfig::for_test` is the native-only injection point.
 The loader returns `AwsSdkConfig`, which retains the session diagnostics and is
 required by all guarded service factories. `AwsSdkConfig::with_source` replaces a
 source without bypassing the target's credential policy; `in_region` and
@@ -135,8 +132,8 @@ used. The crate never exposes aws-config's loaders or credential-provider builde
 `aws-smithy-runtime-api` for `BehaviorVersion`, and `aws-smithy-runtime` for
 `IdentityCache`.
 
-Provider diagnostics require protocol 25. Emit warnings through
-`ProviderDiagnostics::emit` with typed errors or diagnostics. `ResendGuard::new`
+Provider diagnostics and declared credentials require protocol 30 / WIT 0.5.0.
+Emit warnings through `ProviderDiagnostics::emit` with typed errors or diagnostics. `ResendGuard::new`
 requires the service's idempotency lookup and the session diagnostics handle;
 retry summaries retain typed status, validated service code, connector kind and
 attempt counters. Guest stdout/stderr are discarded by the host. Use

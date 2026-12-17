@@ -30,7 +30,12 @@ $ carina plan
 
 ### Credentials
 
-The Carina host resolves AWS credentials with the standard AWS credential chain (environment, shared config, SSO, and so on) and hands them to the provider, refreshing them when they expire. Select a profile with `AWS_PROFILE`. Carina never starts an interactive login: if an SSO session has expired, run `aws sso login` and retry. A provider-level `assume_role` uses these credentials as its base.
+The provider reads keys only from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+and optional `AWS_SESSION_TOKEN`. `AWS_PROFILE` is not used by providers, although
+the S3 state backend can use it. Export keys with
+`eval "$(aws configure export-credentials --profile <profile> --format env)"`,
+or run `aws-vault exec <profile> -- carina plan`. A provider-level `assume_role`
+uses these base credentials.
 
 Planning KMS references may require `kms:DescribeKey` for the effective identity,
 including its assumed role, and authorization in the key policy. See

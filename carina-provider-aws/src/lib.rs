@@ -142,11 +142,6 @@ pub struct AwsProvider {
 }
 
 impl AwsProvider {
-    /// Create a new AWS Provider
-    pub async fn new(region: &str, diagnostics: carina_plugin_sdk::ProviderDiagnostics) -> Self {
-        Self::new_with_account_guard(region, Vec::new(), Vec::new(), None, diagnostics).await
-    }
-
     /// Create a new AWS Provider with provider-level account guard
     /// configuration. `allowed_account_ids` and `forbidden_account_ids`
     /// are stored verbatim; the guard itself is only run when
@@ -154,7 +149,7 @@ impl AwsProvider {
     ///
     /// `assume_role`, when present, layers an
     /// [`carina_aws_types::GuardedAssumeRoleProvider`] over the base credentials
-    /// (host-supplied on wasm32, the default chain natively) so all SDK
+    /// from the declared key attributes so all SDK
     /// calls go out under the assumed-role session.
     pub async fn new_with_account_guard(
         region: &str,
@@ -162,8 +157,9 @@ impl AwsProvider {
         forbidden_account_ids: Vec<String>,
         assume_role: Option<crate::services::sts::assume_role::AssumeRoleConfig>,
         diagnostics: carina_plugin_sdk::ProviderDiagnostics,
+        source: carina_aws_types::AwsCredentialsSource,
     ) -> Self {
-        let config = BoundedSdkConfig::load(region, assume_role, diagnostics).await;
+        let config = BoundedSdkConfig::load(region, assume_role, diagnostics, source).await;
 
         Self::from_sdk_config(
             region.to_string(),

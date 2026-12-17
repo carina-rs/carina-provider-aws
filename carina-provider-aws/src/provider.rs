@@ -6,7 +6,6 @@ use std::num::NonZeroU8;
 use std::time::Duration;
 
 use carina_aws_types::SendClassification;
-use carina_core::effect::PlanOp;
 use carina_core::provider::{
     AppliedIdentifier, AppliedState, BoxFuture, CreateAttempt, CreateFailure, CreateOutcome,
     CreateRequest, DeleteAttempt, DeleteRequest, IssuedCreate, Observation, PartialReadDiagnostic,
@@ -4047,10 +4046,6 @@ impl Provider for AwsProvider {
         "aws"
     }
 
-    fn required_permissions(&self, _id: &ResourceId, _op: PlanOp) -> ProviderResult<Vec<String>> {
-        Ok(Vec::new())
-    }
-
     fn read(
         &self,
         id: &ResourceId,
@@ -4282,14 +4277,6 @@ mod pending_operation_tests {
 
         fn delete(&self, _: DeleteAttempt) -> BoxFuture<'_, ProviderResult<()>> {
             unreachable!()
-        }
-
-        fn required_permissions(
-            &self,
-            _: &ResourceId,
-            _: carina_core::effect::PlanOp,
-        ) -> ProviderResult<Vec<String>> {
-            Ok(Vec::new())
         }
     }
 

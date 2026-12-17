@@ -537,6 +537,18 @@ impl AwsResumedCreate for GuestResumedCreate {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+fn credentials_source_from_attrs(
+    attrs: &BTreeMap<String, proto::Value>,
+) -> Result<carina_aws_types::AwsCredentialsSource, carina_aws_types::MissingAwsKeys> {
+    carina_aws_types::AwsCredentialsSource::from_declared_keys("aws", |name| {
+        match attrs.get(name) {
+            Some(proto::Value::String(value)) => Some(value.as_str()),
+            _ => None,
+        }
+    })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 struct AwsProcessProvider {
     runtime: tokio::runtime::Runtime,
     provider: Option<AwsProvider>,
@@ -667,6 +679,8 @@ impl CarinaProvider for AwsProcessProvider {
     ) -> Result<proto::ReferenceScope, proto::ProviderError> {
         use carina_provider_aws::services::sts::account_guard::extract_string_list;
         use carina_provider_aws::services::sts::assume_role::extract_assume_role;
+        let source = credentials_source_from_attrs(attrs)
+            .map_err(|error| CoreProviderError::invalid_input(error.to_string()))?;
         let core_attrs: carina_core::parser::ConfigurationAttributes<_> =
             protocol_convert::protocol_to_core_value_map(attrs)
                 .map_err(|error| {
@@ -690,6 +704,7 @@ impl CarinaProvider for AwsProcessProvider {
             forbidden,
             assume_role,
             diagnostics,
+            source,
         ));
         // Run the account guard before we accept this provider — fails
         // fast (before any read/plan/apply) when the credentials in use
@@ -717,14 +732,6 @@ impl CarinaProvider for AwsProcessProvider {
 
     fn identity_attributes(&self) -> Vec<String> {
         vec!["region".to_string()]
-    }
-
-    fn required_permissions(
-        &self,
-        _id: &proto::ResourceId,
-        _op: carina_plugin_sdk::PlanOp,
-    ) -> Result<Vec<String>, proto::ProviderError> {
-        Ok(Vec::new())
     }
 
     fn read(
@@ -1073,8 +1080,13 @@ fn main() {
 #[cfg(target_arch = "wasm32")]
 carina_plugin_sdk::export_provider!(
     AwsProcessProvider,
-    aws,
+    http,
     egress: ["**.amazonaws.com", "**.amazonaws.com.cn"],
+    credentials: {
+        access_key_id: ["AWS_ACCESS_KEY_ID"],
+        secret_access_key: ["AWS_SECRET_ACCESS_KEY"],
+        session_token: ["AWS_SESSION_TOKEN"]
+    }
 );
 
 #[cfg(target_arch = "wasm32")]
@@ -1091,6 +1103,60 @@ mod tests {
     };
     use carina_plugin_sdk::types::{TypeIdentity as WireTypeIdentity, ValidatorType};
     use carina_plugin_sdk::{ProviderSchemaCache, dispatch_custom_type_validation};
+
+    #[tokio::test]
+    async fn declared_key_attrs_become_signing_credentials() {
+        use aws_credential_types::provider::ProvideCredentials;
+        use carina_plugin_sdk::ProviderDiagnostics;
+
+        let inputs = carina_core::provider::ProviderValidationInputs::for_schema("aws");
+        for token in [None, Some("attrs-token-fixture")] {
+            let mut attrs = BTreeMap::from([
+                (
+                    "access_key_id".into(),
+                    proto::Value::String("attrs-access-fixture".into()),
+                ),
+                (
+                    "secret_access_key".into(),
+                    proto::Value::String("attrs-secret-fixture".into()),
+                ),
+            ]);
+            if let Some(token) = token {
+                attrs.insert("session_token".into(), proto::Value::String(token.into()));
+            }
+            let config = carina_aws_types::AwsSdkConfig::from_source(
+                aws_types::SdkConfig::builder().build(),
+                credentials_source_from_attrs(&attrs).unwrap(),
+                ProviderDiagnostics::for_validation(&inputs),
+            );
+            let credentials = config
+                .sdk_config()
+                .credentials_provider()
+                .unwrap()
+                .provide_credentials()
+                .await
+                .unwrap();
+            assert_eq!(credentials.access_key_id(), "attrs-access-fixture");
+            assert_eq!(credentials.secret_access_key(), "attrs-secret-fixture");
+            assert_eq!(credentials.session_token(), token);
+        }
+    }
+
+    #[test]
+    fn initialize_without_declared_keys_returns_missing_key_message() {
+        let mut process = AwsProcessProvider::new();
+        let error = process
+            .initialize(&BTreeMap::new())
+            .expect_err("missing keys must reject initialization");
+        assert_eq!(
+            error.to_wire().message,
+            "provider aws: no AWS credentials: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are not set.\n\
+Providers read keys only from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN; a profile named in AWS_PROFILE is not used by providers, even though the S3 state backend can use it.\n\
+Export the keys first, for example:\n  eval \"$(aws configure export-credentials --profile <profile> --format env)\"\n\
+or run carina under `aws-vault exec <profile> --`."
+        );
+        assert!(process.provider.is_none());
+    }
 
     #[test]
     fn vpn_gateway_legacy_asn_validation_dispatches_through_sdk_bridge() {

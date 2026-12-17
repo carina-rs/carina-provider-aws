@@ -68,14 +68,6 @@ impl carina_core::provider::Provider for ComparisonOnlyProvider {
     ) -> carina_core::provider::BoxFuture<'_, carina_core::provider::ProviderResult<()>> {
         panic!("comparison-only provider must not dispatch delete")
     }
-
-    fn required_permissions(
-        &self,
-        _id: &carina_core::resource::ResourceId,
-        _op: carina_core::effect::PlanOp,
-    ) -> carina_core::provider::ProviderResult<Vec<String>> {
-        panic!("comparison-only provider must not dispatch permission lookup")
-    }
 }
 
 /// Build a scope-unavailable provider router for downstream test comparisons.

@@ -74,6 +74,7 @@ impl BoundedSdkConfig {
         region: &str,
         assume_role: Option<AssumeRoleConfig>,
         diagnostics: carina_plugin_sdk::ProviderDiagnostics,
+        source: carina_aws_types::AwsCredentialsSource,
     ) -> Self {
         let base = Self::new(
             carina_aws_types::load_sdk_config(
@@ -81,7 +82,7 @@ impl BoundedSdkConfig {
                 timeout_config(),
                 retry_config(),
                 diagnostics,
-                None,
+                source,
             )
             .await,
         );
@@ -368,7 +369,7 @@ mod tests {
                 super::timeout_config(),
                 super::retry_config(),
                 carina_plugin_sdk::ProviderDiagnostics::from_session(&session),
-                Some(expected.clone().into()),
+                expected.clone().into(),
             )
             .await,
         );

@@ -10,20 +10,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use carina_core::parser::{
-    ConfigurationAttributes, ExpandedInferredFile, LoadedProviderContext, PreReadProviderSecrets,
-    ProviderConfig, ProviderConfigValue,
+    ConfigurationAttributes, ExpandedInferredFile, PreReadProviderSecrets, ProviderConfig,
+    ProviderConfigValue, ProviderContext,
 };
 use carina_core::paths::ResolvedPath;
 use carina_core::provider::{
-    BoxFuture, HostError as ProviderError, ProviderBoundary, ProviderNormalizer as _, ProviderPlan,
+    HostError as ProviderError, ProviderBoundary, ProviderFactory as _, ProviderNormalizer as _,
+    ProviderPlan,
 };
 use carina_core::resource::{ConcreteValue, DeferredValue, ProviderResource, Resource, Value};
-use carina_plugin_host::{
-    AwsCredentialError, AwsCredentialProvisioner, AwsCredentialSource, AwsCredentials,
-    WasmLoadNoticeSink, WasmProviderFactory,
-};
+use carina_plugin_host::{WasmLoadNoticeSink, WasmProviderFactory};
 use carina_provider_resolver::{
-    LockFile, ProviderLoadIdentity, ProviderTrustClass, VerifiedEgressDeclaration, VerifiedLoad,
+    LockFile, ProviderLoadIdentity, VerifiedEgressDeclaration, VerifiedLoad,
 };
 use indexmap::IndexMap;
 
@@ -48,27 +46,6 @@ fn map(fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
             .map(|(name, value)| (name.into(), value))
             .collect(),
     ))
-}
-
-struct TestCredentials;
-
-impl AwsCredentialSource for TestCredentials {
-    fn current(&self) -> BoxFuture<'_, Result<AwsCredentials, AwsCredentialError>> {
-        Box::pin(async {
-            Ok(AwsCredentials::new(
-                "test-access-key",
-                "test-secret-key",
-                None,
-                None,
-            ))
-        })
-    }
-}
-
-impl AwsCredentialProvisioner for TestCredentials {
-    fn provision(&self) -> BoxFuture<'_, Result<Arc<dyn AwsCredentialSource>, AwsCredentialError>> {
-        Box::pin(async { Ok(Arc::new(TestCredentials) as Arc<dyn AwsCredentialSource>) })
-    }
 }
 
 fn test_egress(
@@ -111,17 +88,13 @@ async fn guest_factory() -> (WasmProviderFactory, tempfile::TempDir) {
         panic!("read AWS guest {}: {error}; build with CARGO_PROFILE_DEV_DEBUG=0 cargo build -p carina-provider-aws --target wasm32-wasip2", path.display())
     });
     let cache = tempfile::tempdir().expect("component cache directory");
-    let load = VerifiedLoad::for_test(
-        bytes,
-        ProviderLoadIdentity::for_test("aws", ProviderTrustClass::Aws),
-    );
+    let load = VerifiedLoad::for_test(bytes, ProviderLoadIdentity::for_test("aws"));
     let egress = test_egress(&load, cache.path());
     // The runtime normalizer requires consent; all credentials are synthetic.
     let factory = WasmProviderFactory::from_bytes_with_cache_dir_and_egress(
         load,
         cache.path(),
         Some(&egress),
-        &TestCredentials,
         &mut WasmLoadNoticeSink::new(|notice| eprintln!("{notice}")),
     )
     .await
@@ -134,6 +107,32 @@ async fn guest_normalizer() -> (
     tempfile::TempDir,
 ) {
     let (factory, cache) = guest_factory().await;
+    let context = ProviderContext::new(carina_core::EnvironmentSnapshot::empty())
+        .with_config_schema("aws", factory.schema_witness().config().clone())
+        .with_credential_defaults("aws", factory.credential_defaults())
+        .expect("guest credential defaults match its schema");
+    let preread = PreReadProviderSecrets::new(
+        [
+            ("access_key_id", "AWS_ACCESS_KEY_ID", "test-access-key"),
+            (
+                "secret_access_key",
+                "AWS_SECRET_ACCESS_KEY",
+                "test-secret-key",
+            ),
+        ]
+        .map(|(attribute, variable, value)| {
+            (
+                (
+                    carina_core::provider::ProviderInstanceKey::new("aws", None),
+                    attribute.into(),
+                ),
+                carina_core::resource::SecretPayload::from_provider_env(
+                    variable.into(),
+                    value.into(),
+                ),
+            )
+        }),
+    );
     let mut parsed = ExpandedInferredFile::default();
     parsed.providers = vec![ProviderConfig {
         name: "aws".into(),
@@ -152,13 +151,13 @@ async fn guest_normalizer() -> (
         binding: None,
     }];
     let configs = carina_core::validation::deferred_types::with_session_for_test_async(
-        &LoadedProviderContext::empty_for_test(),
+        &context,
         async |type_checks| {
             carina_core::parser::resolve_provider_attributes_with_remote(
                 &parsed,
                 &BTreeMap::new(),
                 type_checks,
-                &PreReadProviderSecrets::new([]),
+                &preread,
             )
             .expect("resolve local provider configuration")
         },

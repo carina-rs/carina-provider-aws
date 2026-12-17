@@ -323,6 +323,58 @@ fn provider(config: &crate::AwsSdkConfig) -> SharedCredentialsProvider {
 }
 
 #[tokio::test]
+async fn assumed_role_credentials_are_masked_in_diagnostics_after_lookup() {
+    use carina_core::provider::ProviderPlan;
+    use carina_core::provider_text::{ProviderDiagnostic, present_event};
+    use carina_plugin_sdk::{EventLevel, ProviderDiagnostics, ProviderEvent};
+
+    let connector = Connector::new([role_response("PRIVATEASSUMEDKEY", NOW + 3600)]);
+    let clock = ManualTimeSource::new(UNIX_EPOCH + Duration::from_secs(NOW));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let captured = events.clone();
+    let session = ProviderPlan::state_only()
+        .test_session_builder("aws", None, None)
+        .with_diagnostic_sink(move |event| {
+            captured
+                .lock()
+                .unwrap()
+                .push(present_event(&event).to_string())
+        })
+        .build();
+    let diagnostics = ProviderDiagnostics::from_session(&session);
+    let base = config(&connector, &clock);
+    let config = crate::AwsSdkConfig::from_source(
+        base.sdk_config().clone(),
+        source(&base),
+        diagnostics.clone(),
+    );
+    let credentials = config
+        .sdk_config()
+        .credentials_provider()
+        .unwrap()
+        .provide_credentials()
+        .await
+        .unwrap();
+    assert_eq!(credentials.access_key_id(), "PRIVATEASSUMEDKEY");
+    let diagnostic = ProviderDiagnostic::new(std::io::Error::other(
+        "PRIVATEASSUMEDKEY assumed-secret assumed-token",
+    ));
+    diagnostics.emit(ProviderEvent::diagnostic(
+        EventLevel::Warn,
+        "assumed role".into(),
+        &diagnostic,
+    ));
+    let events = events.lock().unwrap();
+    assert!(!events.is_empty());
+    for event in events.iter() {
+        for value in ["PRIVATEASSUMEDKEY", "assumed-secret", "assumed-token"] {
+            assert!(!event.contains(value));
+        }
+    }
+    assert!(events.iter().any(|event| event.contains("(secret)")));
+}
+
+#[tokio::test]
 async fn session_duration_overflow_is_invalid_configuration_without_sending() {
     for seconds in [2_147_483_648, 4_294_967_297, u64::MAX] {
         let connector = Connector::new([]);

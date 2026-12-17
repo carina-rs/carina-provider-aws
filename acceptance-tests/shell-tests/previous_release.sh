@@ -676,18 +676,22 @@ echo "PASS: build paths and arguments, cached builds, worktree HEAD validation, 
     _TEST_AWSCC_WASM="$CANDIDATE_AWSCC_WASM"
     CARINA_TRUST_LOCAL_PROVIDER='operator=github'
     CARINA_ACCEPT_EGRESS='github.com/operator/provider'
+    CARINA_ACCEPT_CREDENTIALS='github.com/operator/credentials'
     source "$SCRIPT_DIR/../shared/_provider_env.sh"
     CARINA_PREVIOUS_PROVIDER_WASM="$PREBUILT_WASM"
     CARINA_PREVIOUS_AWSCC_WASM="$PREBUILT_AWSCC_WASM"
     prepare >/dev/null
-    expected_trust="operator=github:$CANDIDATE_WASM=aws:$CANDIDATE_AWSCC_WASM=aws:$PREBUILT_WASM=aws:$PREBUILT_AWSCC_WASM=aws"
+    expected_trust="operator=github:$PREBUILT_WASM=aws:$PREBUILT_AWSCC_WASM=aws"
+    expected_credentials="github.com/operator/credentials,file://$CANDIDATE_WASM,file://$CANDIDATE_AWSCC_WASM"
     expected_egress="github.com/operator/provider,file://$CANDIDATE_WASM,file://$CANDIDATE_AWSCC_WASM,file://$PREBUILT_WASM,file://$PREBUILT_AWSCC_WASM"
     assert_equal "previous provider trust" "$expected_trust" "$CARINA_TRUST_LOCAL_PROVIDER"
+    assert_equal "current provider credentials" "$expected_credentials" "$CARINA_ACCEPT_CREDENTIALS"
     assert_equal "previous provider egress" "$expected_egress" "$CARINA_ACCEPT_EGRESS"
-    assert_equal "previous providers exported trust and egress" "$expected_trust|$expected_egress" \
-        "$(bash -c 'echo "$CARINA_TRUST_LOCAL_PROVIDER|$CARINA_ACCEPT_EGRESS"')"
+    assert_equal "previous providers exported trust and egress" "$expected_trust|$expected_egress|$expected_credentials" \
+        "$(bash -c 'echo "$CARINA_TRUST_LOCAL_PROVIDER|$CARINA_ACCEPT_EGRESS|$CARINA_ACCEPT_CREDENTIALS"')"
     export_local_provider_trust
     assert_equal "trust refresh is idempotent" "$expected_trust" "$CARINA_TRUST_LOCAL_PROVIDER"
+    assert_equal "credential refresh is idempotent" "$expected_credentials" "$CARINA_ACCEPT_CREDENTIALS"
     for bad_name in 'prev:bad.wasm' 'prev,bad.wasm'; do
         CARINA_PREVIOUS_PROVIDER_WASM="$TEST_TMP/$bad_name"
         touch "$CARINA_PREVIOUS_PROVIDER_WASM"
@@ -765,7 +769,7 @@ echo "PASS: previous provider trust, scoped recursive rewrite, idempotence, rest
     PROJECT_ROOT="$PROVIDER_REPO"
     _TEST_AWS_WASM="$CANDIDATE_WASM"
     _TEST_AWSCC_WASM="$CANDIDATE_AWSCC_WASM"
-    unset CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_EGRESS
+    unset CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_CREDENTIALS CARINA_ACCEPT_EGRESS
     source "$SCRIPT_DIR/../shared/_provider_env.sh"
     mkdir -p "$TEST_TMP/mixed-configs/nested" "$TEST_TMP/aws-only"
     printf 'provider aws {\n}\nprovider awscc {\n}\n' | \
@@ -879,7 +883,12 @@ fi
 awscc_source=$(sed -n '/^provider awscc {/,/^}/s|^  source = "file://\([^" ]*\)"$|\1|p' main.crn)
 printf '%s:%s:%s\n' "$release" "$1" "$awscc_source" >> "$RUNNER_AWSCC_LOG"
 [ "$awscc_source" = "$awscc_wasm" ] || exit 89
-[[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$awscc_wasm=aws"* ]] || exit 90
+if [ "$release" = previous ]; then
+    [[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$awscc_wasm=aws"* ]] || exit 90
+else
+    [[ "$CARINA_ACCEPT_CREDENTIALS" == *"file://$awscc_wasm"* ]] || exit 90
+    [[ "$CARINA_TRUST_LOCAL_PROVIDER" != *"$awscc_wasm=aws"* ]] || exit 90
+fi
 [[ "$CARINA_ACCEPT_EGRESS" == *"file://$awscc_wasm"* ]] || exit 91
 [ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}${AWS_SECURITY_TOKEN+x}" ] || exit 80
 [ "${AWS_ACCESS_KEY_ID:-}" = ASIAFAKEFAKEFAKEFAKE ] || exit 81
@@ -887,7 +896,12 @@ printf '%s:%s:%s\n' "$release" "$1" "$awscc_source" >> "$RUNNER_AWSCC_LOG"
 [ "${AWS_SESSION_TOKEN:-}" = FAKESESSIONTOKEN ] || exit 81
 grep -Fx "  source = \"file://$wasm\"" main.crn >/dev/null || exit 82
 grep -Fx "  version = \"$version\"" main.crn >/dev/null || exit 83
-[[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$wasm=aws"* ]] || exit 84
+if [ "$release" = previous ]; then
+    [[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$wasm=aws"* ]] || exit 84
+else
+    [[ "$CARINA_ACCEPT_CREDENTIALS" == *"file://$wasm"* ]] || exit 84
+    [[ "$CARINA_TRUST_LOCAL_PROVIDER" != *"$wasm=aws"* ]] || exit 84
+fi
 [[ "$CARINA_ACCEPT_EGRESS" == *"file://$wasm"* ]] || exit 85
 echo "$release:$*" >> "$RUNNER_LOG"
 case "$1" in
@@ -977,7 +991,7 @@ STUB
             fi
             export AWS_PROFILE=offline-test AWS_ACCESS_KEY_ID=stale AWS_SECRET_ACCESS_KEY=stale
             export AWS_SESSION_TOKEN=stale AWS_SECURITY_TOKEN=stale
-            unset CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_EGRESS
+            unset CARINA_TRUST_LOCAL_PROVIDER CARINA_ACCEPT_CREDENTIALS CARINA_ACCEPT_EGRESS
             # Match the candidate root version read by the actual provider helper.
             export RUNNER_CANDIDATE_VERSION
             RUNNER_CANDIDATE_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$SCRIPT_DIR/../../Cargo.toml" | head -1)

@@ -59,6 +59,26 @@ impl ProviderFactory for AwsProviderFactory {
         use crate::services::sts::assume_role::extract_assume_role;
         let config = session.configuration();
         let attributes = config.attributes();
+        let source =
+            match carina_aws_types::AwsCredentialsSource::from_declared_keys("aws", |name| {
+                match config
+                    .wire_attributes()
+                    .get(name)
+                    .map(|value| value.value())
+                {
+                    Some(carina_provider_protocol::types::Value::String(value)) => {
+                        Some(value.as_str())
+                    }
+                    _ => None,
+                }
+            }) {
+                Ok(source) => source,
+                Err(error) => {
+                    return Box::pin(async move {
+                        Err(ProviderError::invalid_input(error.to_string()))
+                    });
+                }
+            };
         let region = carina_core::utils::extract_region_from_attrs(attributes, "ap-northeast-1");
         let allowed = extract_string_list(attributes.get("allowed_account_ids"));
         let forbidden = extract_string_list(attributes.get("forbidden_account_ids"));
@@ -81,6 +101,7 @@ impl ProviderFactory for AwsProviderFactory {
                 forbidden,
                 assume_role,
                 diagnostics,
+                source,
             )
             .await;
             Ok(InitializeOutcome::unavailable().with_provider(Box::new(provider)))
@@ -119,8 +140,8 @@ impl ProviderFactory for AwsProviderFactory {
 
 /// Configuration declaration owned by the aggregate provider schema witness.
 pub(crate) fn provider_config_schema() -> ValidatedConfigSchema {
-    // Configuration is public; WASM credentials use the typed AWS host import.
-    ValidatedConfigSchema::builder()
+    // Declared credentials are Optional secrets; other configuration is public.
+    carina_aws_types::with_aws_credential_attributes(ValidatedConfigSchema::builder())
         .attribute("region", carina_aws_types::aws_region())
         .attribute(
             "allowed_account_ids",
@@ -143,7 +164,7 @@ pub(crate) fn provider_config_schema() -> ValidatedConfigSchema {
 /// Terraform AWS provider's `assume_role` (MVP field set: `role_arn`,
 /// `session_name`, `external_id`, `duration`). When present, the
 /// provider chains an `sts:AssumeRole` call on top of the base credentials
-/// (host-supplied on wasm32, the default chain natively; aws#342).
+/// from the declared key attributes (aws#342).
 fn assume_role_attribute_type() -> carina_core::schema::AttributeType {
     use carina_core::schema::{AttributeType, StructField};
     AttributeType::struct_(
@@ -180,17 +201,26 @@ mod tests {
         assert_eq!(
             attributes.keys().map(String::as_str).collect::<Vec<_>>(),
             [
+                "access_key_id",
                 "allowed_account_ids",
                 "assume_role",
                 "forbidden_account_ids",
-                "region"
+                "region",
+                "secret_access_key",
+                "session_token",
             ]
         );
         for (name, attribute) in attributes {
             assert_eq!(
                 attribute.secrecy(),
-                carina_core::schema::ConfigSecrecy::Public,
-                "AWS provider config attribute {name} must remain public"
+                match name.as_str() {
+                    "access_key_id" | "secret_access_key" | "session_token" =>
+                        carina_core::schema::ConfigSecrecy::Secret(
+                            carina_core::schema::SecretRequirement::Optional
+                        ),
+                    _ => carina_core::schema::ConfigSecrecy::Public,
+                },
+                "unexpected secrecy for AWS provider config attribute {name}"
             );
         }
     }
