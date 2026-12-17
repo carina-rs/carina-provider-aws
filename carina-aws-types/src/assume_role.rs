@@ -124,8 +124,8 @@ impl std::error::Error for AssumeRoleFailure {}
 /// completed results. Concurrent loads share one in-flight STS request, retained
 /// even if a caller's attempt or identity-load timeout drops its future. The
 /// consuming SDK clients share their identity cache and refresh
-/// these credentials using the expiration returned by STS. Base credentials are
-/// resolved on each STS call, so host credential refreshes remain visible.
+/// these credentials using the expiration returned by STS. Each STS call resolves
+/// base credentials from the configured source, so refreshes remain visible.
 #[derive(Debug)]
 pub struct GuardedAssumeRoleProvider {
     request: AssumeRoleFluentBuilder,

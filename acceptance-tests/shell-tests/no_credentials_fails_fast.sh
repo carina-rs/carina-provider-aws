@@ -61,7 +61,6 @@ run_clean() {
     env -i \
         HOME="$TEST_HOME" \
         PATH="$CARINA_DIR:/usr/bin:/bin" \
-        AWS_EC2_METADATA_DISABLED=true \
         CARINA_ACCEPT_CREDENTIALS="file://$AWS_WASM" \
         CARINA_ACCEPT_EGRESS="file://$AWS_WASM" \
         "$@"

@@ -62,9 +62,9 @@ values. See the [AWS credentials guide](https://carina-rs.dev/guides/aws-credent
 
 | Attribute | Type | Description |
 | --- | --- | --- |
-| `access_key_id` | Optional secret string | Defaults to `AWS_ACCESS_KEY_ID`. May be set explicitly with `env("NAME")`. Required together with `secret_access_key` at initialization. |
-| `secret_access_key` | Optional secret string | Defaults to `AWS_SECRET_ACCESS_KEY`. May be set explicitly with `env("NAME")`. Required together with `access_key_id` at initialization. |
-| `session_token` | Optional secret string | Defaults to `AWS_SESSION_TOKEN`. May be set explicitly with `env("NAME")`; omit it for long-lived keys. |
+| `access_key_id` | Optional secret string | Defaults to `AWS_ACCESS_KEY_ID`. Required together with `secret_access_key` at initialization. |
+| `secret_access_key` | Optional secret string | Defaults to `AWS_SECRET_ACCESS_KEY`. Required together with `access_key_id` at initialization. |
+| `session_token` | Optional secret string | Defaults to `AWS_SESSION_TOKEN`. Omit it for long-lived keys. |
 | `region` | `aws.Region` enum | Region used by every AWS service client. It defaults to `aws.Region.ap_northeast_1`. Region identifiers use underscores in the DSL, for example `aws.Region.us_east_1`. |
 | `allowed_account_ids` | Unordered list of strings | When non-empty, initialization fails unless the effective AWS caller account is in the list. A determinable account in `assume_role.role_arn` must also be listed. |
 | `forbidden_account_ids` | Unordered list of strings | When non-empty, initialization fails if the effective AWS caller account is in the list. This check takes precedence over the allow-list. |
