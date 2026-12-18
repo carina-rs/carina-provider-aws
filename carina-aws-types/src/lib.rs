@@ -8,7 +8,10 @@
 //! [`AwsSdkConfig`] registers each generation before returning signing credentials
 //! on every target. Complete SDK credentials retain their expiry, account ID,
 //! provider name and properties through registration. WASM also installs the
-//! WASI HTTP transport through `AwsSdkParts`. All targets require an explicit
+//! WASI HTTP transport through `carina_aws_types::wasi_http::AwsSdkParts`, built
+//! on the plugin SDK's provider-neutral `send_unregistered` entry point. The
+//! adapter is available on WASM and in native test / `test-utils` builds, matching
+//! send-phase classification. All targets require an explicit
 //! [`AwsCredentialsSource`] for [`load_sdk_config`]. Shared declared-key handling
 //! validates the base keys before any SDK work. Service handles
 //! retain the provider session's diagnostics for typed retry warnings.
@@ -47,6 +50,8 @@ mod read_back;
 pub mod sdk;
 mod sdk_config;
 mod services;
+#[cfg(any(target_arch = "wasm32", test, feature = "test-utils"))]
+pub mod wasi_http;
 pub use identity_definition::{CoreIdentity, IdentityDefinition};
 
 /// Implementation details used by exported catalog macros.

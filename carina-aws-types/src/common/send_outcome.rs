@@ -239,7 +239,7 @@ impl AttemptOutcome {
             .and_then(
                 aws_smithy_runtime_api::client::orchestrator::OrchestratorError::as_connector_error,
             )
-            .and_then(carina_plugin_sdk::wasi_http::send_phase_of)
+            .and_then(crate::wasi_http::send_phase_of)
         {
             return match send_phase {
                 carina_plugin_sdk::wasi_http::SendPhase::NotSent => Self::NotSent,
@@ -464,7 +464,8 @@ mod tests {
     use aws_smithy_types::error::metadata::ProvideErrorMetadata;
     use aws_smithy_types::retry::{ErrorKind, ProvideErrorKind};
 
-    use carina_plugin_sdk::wasi_http::{SendPhase, transport_connector_error_for_test};
+    use crate::wasi_http::transport_connector_error_for_test;
+    use carina_plugin_sdk::wasi_http::SendPhase;
     use wasi::http::types::{
         DnsErrorPayload, ErrorCode, FieldSizePayload, TlsAlertReceivedPayload,
     };
