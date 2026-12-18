@@ -36,8 +36,8 @@ use carina_core::resource::{
 };
 #[cfg(any(target_arch = "wasm32", test))]
 use carina_core::schema::{
-    AssignabilityEdge, ReferenceForms, SchemaKind, SchemaRegistry, ValidatedConfigSchema,
-    ValidatedResourceSchema,
+    AssignabilityEdge, FunctionDeclaration, ReferenceForms, SchemaKind, SchemaRegistry,
+    ValidatedConfigSchema, ValidatedResourceSchema,
 };
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -622,6 +622,19 @@ impl CarinaProvider for AwsProcessProvider {
         carina_provider_aws::schemas::all_schemas()
     }
 
+    fn functions(&self) -> Vec<FunctionDeclaration> {
+        carina_provider_aws::schemas::functions()
+    }
+
+    fn call_function(
+        &self,
+        name: &str,
+        args: Vec<proto::Value>,
+    ) -> Result<proto::Value, proto::ProviderError> {
+        self.runtime
+            .block_on(self.provider().call_function(name, args))
+    }
+
     fn reference_forms(&self) -> ReferenceForms {
         ReferenceForms::new()
     }
@@ -1103,6 +1116,22 @@ mod tests {
     };
     use carina_plugin_sdk::types::{TypeIdentity as WireTypeIdentity, ValidatorType};
     use carina_plugin_sdk::{ProviderSchemaCache, dispatch_custom_type_validation};
+
+    #[test]
+    fn kms_decrypt_native_and_process_function_declarations_match() {
+        let native = carina_provider_aws::schemas::provider_schema_witness();
+        let guest = AwsProcessProvider::new();
+        let functions = guest.functions();
+        assert_eq!(functions.len(), 1);
+        assert_eq!(functions[0].name(), "kms.decrypt");
+        let cache = ProviderSchemaCache::from_provider(&guest).expect("guest function admission");
+        let native = protocol_convert::provider_schema_to_protocol(&native).unwrap();
+        let guest = protocol_convert::provider_schema_to_protocol(cache.witness()).unwrap();
+        assert_eq!(
+            serde_json::to_value(native.functions).unwrap(),
+            serde_json::to_value(guest.functions).unwrap()
+        );
+    }
 
     #[tokio::test]
     async fn declared_key_attrs_become_signing_credentials() {
