@@ -141,6 +141,10 @@ fn make_request(
     // happens before the shared transport can send or emit an HTTP event.
     let body =
         buffered_body(request.body()).map_err(|error| ConnectorError::user(Box::new(error)))?;
+    // SDK-built requests cannot fail this conversion: smithy's HttpRequest
+    // already holds a parsed URI and valid header names and values. Any failure
+    // becomes a user ConnectorError without a send phase; callers treat it as
+    // MaybeSent and never resend the request.
     let mut builder = http::Request::builder()
         .method(request.method())
         .uri(request.uri().to_string());
@@ -157,6 +161,7 @@ fn make_request(
 fn build_sdk_response(
     response: http::Response<Vec<u8>>,
 ) -> Result<Response<SdkBody>, ConnectorError> {
+    // Building the SDK response from a valid http::Response cannot fail in practice.
     let (parts, body) = response.into_parts();
     let status = StatusCode::try_from(parts.status.as_u16()).map_err(|error| {
         ConnectorError::other(

@@ -156,16 +156,8 @@ async fn two_thousand_signed_requests_do_not_grow_the_inventory() {
         http_request::{SignableBody, SignableRequest, SigningSettings, sign},
         sign::v4,
     };
-    use aws_smithy_runtime_api::client::{
-        http::{HttpClient, HttpConnector, HttpConnectorSettings},
-        orchestrator::HttpRequest,
-        runtime_components::RuntimeComponentsBuilder,
-    };
-    use aws_smithy_types::body::SdkBody;
-    use carina_core::provider::ProviderPlan;
-    use carina_plugin_sdk::ProviderDiagnostics;
     use carina_plugin_sdk::protected_material::SecretMaterial;
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::time::UNIX_EPOCH;
 
     let session = ProviderPlan::state_only().test_session("native", None, None);
     let diagnostics = ProviderDiagnostics::from_session(&session);
