@@ -81,7 +81,7 @@ mod tests {
             ("narrower".into(), narrower),
         ]))
         .expect("each declaration retains its local bounds");
-        ValidatedProviderSchemaWitness::new(vec![], config, BTreeMap::new(), vec![])
+        ValidatedProviderSchemaWitness::new(vec![], config, vec![])
             .expect("local bounds must not conflict with the reusable identity");
     }
 

@@ -44,19 +44,13 @@ impl CarinaProvider for SchemaProvider {
     fn provider_config_attribute_types(&self) -> ValidatedConfigSchema {
         ValidatedConfigSchema::default()
     }
-    fn reference_forms(&self) -> carina_core::schema::ReferenceForms {
-        carina_core::schema::ReferenceForms::new()
-    }
     fn assignability_edges(&self) -> Vec<carina_core::schema::AssignabilityEdge> {
         vec![]
     }
     fn validate_config(&self, _attrs: &BTreeMap<String, Value>) -> Result<(), ProviderError> {
         panic!("schema-only test provider")
     }
-    fn initialize(
-        &mut self,
-        _attrs: &BTreeMap<String, Value>,
-    ) -> Result<ReferenceScope, ProviderError> {
+    fn initialize(&mut self, _attrs: &BTreeMap<String, Value>) -> Result<(), ProviderError> {
         panic!("schema-only test provider")
     }
     fn read(
@@ -265,10 +259,9 @@ impl carina_core::provider::ProviderFactory for TransportFactory {
     fn create_provider(
         &self,
         _: &carina_core::provider::ProviderSession,
-        _: carina_core::provider::InitializeOutcomeMint,
     ) -> carina_core::provider::BoxFuture<
         '_,
-        carina_core::provider::ProviderResult<carina_core::provider::ProviderInitialization>,
+        carina_core::provider::ProviderResult<Box<dyn carina_core::provider::Provider>>,
     > {
         Box::pin(async { panic!("schema-only test provider") })
     }

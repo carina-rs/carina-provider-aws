@@ -6,9 +6,8 @@ use carina_core::protocol_convert::{
     attribute_type_to_protocol, protocol_to_resource_schema, resource_schema_to_protocol,
 };
 use carina_core::provider::{
-    BoxFuture, CanonicalProviderConfigAttributes, InitializeOutcomeMint, LoadedProviderSnapshot,
-    ProviderFactory, ProviderInitialization, ProviderResult, ProviderSession,
-    ProviderValidationInputs,
+    BoxFuture, CanonicalProviderConfigAttributes, LoadedProviderSnapshot, Provider,
+    ProviderFactory, ProviderResult, ProviderSession, ProviderValidationInputs,
 };
 use carina_core::schema::{RawShape, SchemaRegistry, ValidatedResourceSchema, types};
 use carina_provider_aws::AwsProviderFactory;
@@ -91,8 +90,7 @@ impl ProviderFactory for OriginCidrFactory {
     fn create_provider(
         &self,
         _: &ProviderSession,
-        _: InitializeOutcomeMint,
-    ) -> BoxFuture<'_, ProviderResult<ProviderInitialization>> {
+    ) -> BoxFuture<'_, ProviderResult<Box<dyn Provider>>> {
         panic!("CIDR validation tests must not create an AWS client")
     }
     fn schemas(&self) -> Vec<ValidatedResourceSchema> {
@@ -129,7 +127,6 @@ impl ProviderFactory for OriginCidrFactory {
         carina_core::schema::ValidatedProviderSchemaWitness::new(
             self.schemas(),
             AwsProviderFactory.schema_witness().config().clone(),
-            Default::default(),
             vec![],
         )
         .unwrap()
@@ -245,7 +242,6 @@ fn base_cidr_identities_are_bare_and_core_rejects_edges_from_them() {
         let error = carina_core::schema::ValidatedProviderSchemaWitness::new(
             AwsProviderFactory.schemas(),
             AwsProviderFactory.schema_witness().config().clone(),
-            Default::default(),
             vec![AssignabilityEdge::new(identity.clone(), strict.identity()).unwrap()],
         )
         .unwrap_err();

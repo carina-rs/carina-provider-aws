@@ -373,13 +373,7 @@ fn members_preserve_one_identity_and_separate_smithy_layers() {
         .unwrap()
         .validate(&good)
         .unwrap();
-    ValidatedProviderSchemaWitness::new(
-        vec![schema],
-        Default::default(),
-        Default::default(),
-        vec![],
-    )
-    .unwrap();
+    ValidatedProviderSchemaWitness::new(vec![schema], Default::default(), vec![]).unwrap();
 }
 
 #[test]

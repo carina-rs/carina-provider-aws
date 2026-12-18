@@ -70,7 +70,7 @@ impl carina_core::provider::Provider for ComparisonOnlyProvider {
     }
 }
 
-/// Build a scope-unavailable provider router for downstream test comparisons.
+/// Build a provider router for downstream test comparisons.
 #[doc(hidden)]
 pub fn test_comparison_router() -> carina_core::provider::ProviderRouter {
     let mut router = carina_core::provider::ProviderRouter::new();
@@ -91,22 +91,20 @@ pub fn test_diff(
     previous_explicit: Option<&carina_core::explicit::ExplicitFieldsView>,
     comparison: carina_core::provider::ResolvedComparison<'_>,
 ) -> carina_core::differ::Diff {
-    comparison
-        .context()
-        .with_references(
-            &carina_core::references::prepare_empty_for_tests(),
-            &desired.id,
-            |context| {
-                carina_core::differ::diff(
-                    desired,
-                    &current.to_snapshot(),
-                    saved,
-                    previous_explicit,
-                    comparison,
-                    context,
-                )
-            },
-        )
-        .expect("reference-free comparison fixture")
-        .expect("fixture comparison should succeed")
+    carina_core::differ::PlanningComparison::with_references(
+        &carina_core::references::prepare_empty_for_tests(),
+        &desired.id,
+        |context| {
+            carina_core::differ::diff(
+                desired,
+                &current.to_snapshot(),
+                saved,
+                previous_explicit,
+                comparison,
+                context,
+            )
+        },
+    )
+    .expect("reference-free comparison fixture")
+    .expect("fixture comparison should succeed")
 }
