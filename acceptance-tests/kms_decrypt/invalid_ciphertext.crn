@@ -1,0 +1,12 @@
+# Valid base64 of "not-a-kms-ciphertext", not a real KMS ciphertext.
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+aws.ec2.Vpc {
+  cidr_block = '10.0.0.0/16'
+
+  tags = {
+    Decrypted = secret(aws.kms.decrypt('bm90LWEta21zLWNpcGhlcnRleHQ='))
+  }
+}

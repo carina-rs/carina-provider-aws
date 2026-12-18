@@ -4,8 +4,24 @@ pub mod config;
 pub mod generated;
 
 use carina_core::schema::{
-    AssignabilityEdge, SchemaRegistry, ValidatedProviderSchemaWitness, ValidatedResourceSchema,
+    AssignabilityEdge, AttributeType, FunctionDeclaration, FunctionParameter, SchemaRegistry,
+    ValidatedProviderSchemaWitness, ValidatedResourceSchema,
 };
+
+/// Secret functions shared by the native schema witness and WASM guest.
+pub fn functions() -> Vec<FunctionDeclaration> {
+    vec![
+        FunctionDeclaration::new("kms.decrypt", AttributeType::string())
+            .parameter(FunctionParameter::required(
+                "ciphertext",
+                AttributeType::string(),
+            ))
+            .parameter(FunctionParameter::optional(
+                "key_id",
+                AttributeType::string(),
+            )),
+    ]
+}
 
 /// Returns all AWS schemas
 pub fn all_schemas() -> Vec<ValidatedResourceSchema> {
@@ -37,11 +53,12 @@ pub fn assignability_edges() -> Vec<AssignabilityEdge> {
 /// Return the provider's one aggregate schema witness. Reference forms are
 /// intentionally empty until AWS name-or-ARN forms are designed separately.
 pub fn provider_schema_witness() -> ValidatedProviderSchemaWitness {
-    ValidatedProviderSchemaWitness::new(
+    ValidatedProviderSchemaWitness::new_with_functions(
         all_schemas(),
         crate::factory::provider_config_schema(),
         Default::default(),
         assignability_edges(),
+        functions(),
     )
     .expect("AWS provider schemas must form one valid aggregate witness")
 }
@@ -74,6 +91,31 @@ mod tests {
     use indexmap::IndexMap;
 
     use crate::AwsNormalizer;
+
+    #[test]
+    fn kms_decrypt_schema_declares_required_ciphertext_and_optional_key() {
+        let witness = super::provider_schema_witness();
+        let functions = witness.functions();
+        assert_eq!(functions.len(), 1);
+        let function = &functions[0];
+        assert_eq!(function.name(), "kms.decrypt");
+        assert!(matches!(
+            function.returns().raw_shape(),
+            RawShape::String { .. }
+        ));
+        assert_eq!(function.params().len(), 2);
+        for (parameter, name, optional) in [
+            (&function.params()[0], "ciphertext", false),
+            (&function.params()[1], "key_id", true),
+        ] {
+            assert_eq!(parameter.name(), name);
+            assert_eq!(parameter.is_optional(), optional);
+            assert!(matches!(
+                parameter.attribute_type().raw_shape(),
+                RawShape::String { .. }
+            ));
+        }
+    }
 
     fn loaded_aws() -> carina_core::provider::LoadedProviderSnapshot {
         carina_core::provider::loaded_provider_snapshot_from_factories(

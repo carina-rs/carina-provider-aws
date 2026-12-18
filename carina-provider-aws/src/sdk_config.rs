@@ -182,6 +182,10 @@ impl AwsProvider {
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "kms_decrypt_tests.rs"]
+mod kms_decrypt_tests;
+
 #[cfg(test)]
 mod tests {
     use aws_smithy_runtime_api::client::interceptors::Intercept;
