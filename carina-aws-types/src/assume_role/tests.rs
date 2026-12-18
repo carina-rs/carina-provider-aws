@@ -3,6 +3,7 @@ use std::error::Error;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::wasi_http::transport_connector_error_for_test;
 use aws_credential_types::credential_feature::AwsCredentialFeature;
 use aws_credential_types::credential_fn::provide_credentials_fn;
 use aws_credential_types::provider::SharedCredentialsProvider;
@@ -20,7 +21,7 @@ use aws_smithy_types::error::display::DisplayErrorContext;
 use aws_smithy_types::retry::RetryConfig;
 use aws_smithy_types::timeout::TimeoutConfig;
 use aws_types::{SdkConfig, region::Region};
-use carina_plugin_sdk::wasi_http::{SendPhase, transport_connector_error_for_test};
+use carina_plugin_sdk::wasi_http::SendPhase;
 use futures::{FutureExt, channel::oneshot};
 
 use super::*;

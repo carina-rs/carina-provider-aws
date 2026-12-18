@@ -51,7 +51,11 @@ Registration failure returns no credentials. Credentials retain their expiry,
 account ID, provider name and properties. This also masks every generation of
 provider-level `assume_role` output. Config-secret registration is idempotent.
 
-`AwsSdkParts::new(diagnostics).apply(builder)` installs only the WASI HTTP client.
+`carina_aws_types::wasi_http::AwsSdkParts::new(diagnostics).apply(builder)`
+installs only the WASI HTTP client, using the plugin SDK's provider-neutral
+`send_unregistered` transport core.
+The adapter is enabled for `wasm32`, unit tests and `test-utils`, matching the
+shared send-phase classification gates.
 Native tests inject synthetic credentials and emulator transports through
 `AwsSdkConfig::for_test` and exercise the same registration path. Service regions
 remain explicit provider configuration, defaulting to `ap-northeast-1`.
@@ -122,8 +126,9 @@ The credentials source is required. `AwsCredentialsSource` accepts
 `Result<Credentials, CredentialsError>`; it implements no SDK credentials trait.
 
 Every target uses the private registering credentials provider. WASM also installs
-the WASI HTTP transport through `AwsSdkParts`; native tests retain their injected
-emulator transport. `AwsSdkConfig::for_test` is the native-only injection point.
+the WASI HTTP transport through `carina_aws_types::wasi_http::AwsSdkParts`;
+native tests retain their injected emulator transport. `AwsSdkConfig::for_test`
+is the native-only injection point.
 The loader returns `AwsSdkConfig`, which retains the session diagnostics and is
 required by all guarded service factories. `AwsSdkConfig::with_source` replaces a
 source without bypassing the target's credential policy; `in_region` and

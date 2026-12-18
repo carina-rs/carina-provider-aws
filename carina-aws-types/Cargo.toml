@@ -32,7 +32,10 @@ test-utils = ["dep:wasi", "carina-core/provider-host", "carina-core/test-utils",
 carina-core = { workspace = true, features = ["test-utils", "provider-host"] }
 aws-smithy-async = { version = "1", features = ["test-util"] }
 aws-smithy-runtime-api = { version = "1.19", features = ["client", "test-util"] }
+aws-smithy-types = { version = "1", features = ["http-body-1-x"] }
+aws-sigv4 = "1"
 carina-plugin-sdk = { workspace = true, features = ["test-utils"] }
+http-body = "1"
 indexmap = "2"
 serde_json = "1"
 syn = { version = "2", default-features = false, features = ["parsing"] }
@@ -59,13 +62,14 @@ aws-types = { version = "1" }
 aws-runtime = { version = "1" }
 aws-smithy-runtime = { version = "1", features = ["client"] }
 aws-credential-types = { version = "1" }
-aws-smithy-runtime-api = { version = "1.19", features = ["client"] }
+aws-smithy-runtime-api = { version = "1.19", features = ["client", "http-1x"] }
 aws-smithy-types = { version = "1" }
 carina-core = { workspace = true }
 carina-provider-protocol = { workspace = true }
 carina-plugin-sdk = { workspace = true }
 futures = "0.3"
 heck = "0.5"
+http = "1"
 idna = "1.1.0"
 regex = "1"
 url = "2"

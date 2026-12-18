@@ -783,7 +783,8 @@ mod tests {
 
     #[test]
     fn typed_classification_carries_final_attempt_transience() {
-        use carina_plugin_sdk::wasi_http::{SendPhase, transport_connector_error_for_test};
+        use crate::wasi_http::transport_connector_error_for_test;
+        use carina_plugin_sdk::wasi_http::SendPhase;
 
         let source = || Box::new(io::Error::other("pre-transmit connector failure"));
         let mut cases = vec![

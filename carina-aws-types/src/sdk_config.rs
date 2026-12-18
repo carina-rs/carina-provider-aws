@@ -2,13 +2,13 @@
 
 use std::{future::Future, sync::Arc};
 
+#[cfg(target_arch = "wasm32")]
+use crate::wasi_http::AwsSdkParts;
 use aws_credential_types::provider::{ProvideCredentials, SharedCredentialsProvider};
 use aws_credential_types::{Credentials, provider::error::CredentialsError};
 use aws_smithy_runtime_api::client::behavior_version::BehaviorVersion;
 use aws_smithy_types::{retry::RetryConfig, timeout::TimeoutConfig};
 use aws_types::{SdkConfig, region::Region};
-#[cfg(target_arch = "wasm32")]
-use carina_plugin_sdk::wasi_http::AwsSdkParts;
 use carina_plugin_sdk::{ProviderDiagnostics, protected_material::SecretMaterial};
 use futures::future::BoxFuture;
 
