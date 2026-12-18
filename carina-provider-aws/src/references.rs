@@ -75,6 +75,8 @@ fn classify_kms_decrypt_service_error(error: &KmsDecryptError) -> KmsDecryptFail
         | KmsDecryptError::DryRunOperationException(_) => KmsDecryptFailure::Other,
         // Authentication and access failures are unmodeled for this operation.
         // Classify future SDK variants by service code, never by message text.
+        // Fallback codes ported unchanged from carina's former host-side classifier
+        // (carina-cli/src/kms.rs, removed in carina#4790); not measured against AWS in this change.
         _ => match error.meta().code() {
             Some(
                 "UnrecognizedClientException"
@@ -102,8 +104,11 @@ impl KmsClient {
     }
 
     fn client_in_region(&self, region: &str) -> kms::KmsClient {
-        let config = self.config.in_region(region);
-        kms::KmsClient::new(config.sdk_config(), |operation| {
+        Self::from_bounded_config(&self.config.in_region(region)).guarded_client()
+    }
+
+    pub(crate) fn guarded_client(&self) -> kms::KmsClient {
+        kms::KmsClient::new(self.config.sdk_config(), |operation| {
             // Decrypt changes no state. DescribeKey may initialize a managed key;
             // repeating either operation is safe.
             if matches!(operation, "DescribeKey" | "Decrypt") {
@@ -112,17 +117,6 @@ impl KmsClient {
                 Idempotency::NotIdempotent
             }
         })
-    }
-
-    pub(crate) fn guarded_client(&self) -> kms::KmsClient {
-        self.client_in_region(
-            self.config
-                .sdk_config()
-                .sdk_config()
-                .region()
-                .unwrap()
-                .as_ref(),
-        )
     }
 
     async fn decrypt(

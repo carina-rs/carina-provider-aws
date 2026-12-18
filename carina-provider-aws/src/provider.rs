@@ -4015,6 +4015,21 @@ impl AwsProvider {
 }
 
 impl Provider for AwsProvider {
+    fn call_function(
+        &self,
+        request: carina_core::resource::ProviderFunctionRequest<'_>,
+    ) -> ProviderResult<carina_core::resource::ProviderFunctionOutput> {
+        if request.name() == "kms.decrypt" {
+            return Err(ProviderError::invalid_input(
+                "kms.decrypt is not callable through the in-process provider; it runs only in the WASM provider component",
+            ));
+        }
+        Err(ProviderError::invalid_input(format!(
+            "provider declares no function named '{}'",
+            request.name()
+        )))
+    }
+
     fn resolve_references<'a>(
         &'a self,
         requests: &'a [carina_core::references::ReferenceRequest],
