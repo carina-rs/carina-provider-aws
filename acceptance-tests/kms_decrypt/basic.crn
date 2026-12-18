@@ -1,0 +1,14 @@
+# Ciphertext is generated at runtime under the selected AWS_PROFILE.
+provider aws {
+  region = aws.Region.ap_northeast_1
+}
+
+aws.ec2.Vpc {
+  cidr_block = '10.0.0.0/16'
+
+  tags = {
+    Name             = 'carina-acc-kms-decrypt-${SUFFIX}'
+    Decrypted        = secret(aws.kms.decrypt('${CIPHERTEXT}'))
+    DecryptedWithKey = secret(aws.kms.decrypt('${CIPHERTEXT}', 'alias/carina-test'))
+  }
+}

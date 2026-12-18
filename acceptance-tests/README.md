@@ -11,6 +11,15 @@ Each carina invocation uses the keys valid at its start without refreshing them,
 so a session about to expire can fail a long apply; re-run `aws sso login` before
 long runs.
 
+## KMS decrypt
+
+`kms_decrypt/run.sh` requires a pool account with the `alias/carina-test` KMS
+key in `ap-northeast-1` (carina-test-000 has it). Select the account with
+`AWS_PROFILE`. The suite generates a random plaintext and encrypts it at runtime;
+no ciphertext is stored in the fixture. It checks decryption during plan and
+saved-plan apply, both real VPC tags, and plaintext redaction in command output,
+state, and the saved plan.
+
 ## Remote provider initialization
 
 `remote_init/run.sh [case-name-substring]` downloads the released
