@@ -563,7 +563,6 @@ fn aggregate_identity_definitions_agree_including_helpers_and_echoes() {
             .map(|config| config.schema.validate().unwrap())
             .collect(),
         ValidatedConfigSchema::validate(types).unwrap(),
-        Default::default(),
         vec![],
     )
     .expect("all schemas, shared definitions, helpers and data-source echoes must agree");

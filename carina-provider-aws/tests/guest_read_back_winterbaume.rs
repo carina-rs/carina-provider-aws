@@ -373,9 +373,6 @@ mod guest {
         fn schemas(&self) -> Vec<ValidatedResourceSchema> {
             self.inner.schemas()
         }
-        fn reference_forms(&self) -> ReferenceForms {
-            self.inner.reference_forms()
-        }
         fn assignability_edges(&self) -> Vec<AssignabilityEdge> {
             self.inner.assignability_edges()
         }
@@ -391,7 +388,7 @@ mod guest {
         fn initialize(
             &mut self,
             attrs: &BTreeMap<String, proto::Value>,
-        ) -> Result<proto::ReferenceScope, proto::ProviderError> {
+        ) -> Result<(), proto::ProviderError> {
             self.inner.initialize(attrs)
         }
         fn read(

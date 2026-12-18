@@ -50,13 +50,11 @@ pub fn assignability_edges() -> Vec<AssignabilityEdge> {
     ]
 }
 
-/// Return the provider's one aggregate schema witness. Reference forms are
-/// intentionally empty until AWS name-or-ARN forms are designed separately.
+/// Return the provider's one aggregate schema witness.
 pub fn provider_schema_witness() -> ValidatedProviderSchemaWitness {
     ValidatedProviderSchemaWitness::new_with_functions(
         all_schemas(),
         crate::factory::provider_config_schema(),
-        Default::default(),
         assignability_edges(),
         functions(),
     )

@@ -1,9 +1,8 @@
 //! AWS Provider factory implementation
 
 use carina_core::provider::{
-    BoxFuture, CanonicalProviderConfigAttributes, InitializeOutcome, InitializeOutcomeMint,
-    ProviderError, ProviderFactory, ProviderInitialization, ProviderNormalizer, ProviderResult,
-    ProviderSession, ProviderValidationInputs,
+    BoxFuture, CanonicalProviderConfigAttributes, Provider, ProviderError, ProviderFactory,
+    ProviderNormalizer, ProviderResult, ProviderSession, ProviderValidationInputs,
 };
 use carina_core::schema::{
     ValidatedConfigSchema, ValidatedProviderSchemaWitness, ValidatedResourceSchema,
@@ -48,8 +47,7 @@ impl ProviderFactory for AwsProviderFactory {
     fn create_provider(
         &self,
         session: &ProviderSession,
-        _initialize_outcome: InitializeOutcomeMint,
-    ) -> BoxFuture<'_, ProviderResult<ProviderInitialization>> {
+    ) -> BoxFuture<'_, ProviderResult<Box<dyn Provider>>> {
         // The session's binding is intentionally unused: the AWS factory does not
         // cache instances, so each call already produces an
         // independent `AwsProvider`. The host uses the binding name
@@ -104,14 +102,13 @@ impl ProviderFactory for AwsProviderFactory {
                 source,
             )
             .await;
-            Ok(InitializeOutcome::unavailable().with_provider(Box::new(provider)))
+            Ok(Box::new(provider) as Box<dyn Provider>)
         })
     }
 
     fn create_normalizer(
         &self,
         _session: &ProviderSession,
-        _initialize_outcome: InitializeOutcomeMint,
     ) -> BoxFuture<'_, ProviderResult<Box<dyn ProviderNormalizer>>> {
         Box::pin(async { Ok(Box::new(AwsNormalizer) as Box<dyn ProviderNormalizer>) })
     }

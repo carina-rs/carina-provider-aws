@@ -5,13 +5,13 @@ use carina_core::provider::{
     CustomTypeDispatchError, ProviderError as CoreProviderError, ProviderErrorKind,
 };
 use carina_core::schema::{
-    AssignabilityEdge, AttributeSchema, ReferenceForms, ResourceSchema, ValidatedConfigSchema,
+    AssignabilityEdge, AttributeSchema, ResourceSchema, ValidatedConfigSchema,
     ValidatedResourceSchema,
 };
 use carina_core::test_utils::provider_text::NativeWireFixture as _;
 use carina_plugin_sdk::types::{
     AppliedIdentifier, CreateRequest, DeleteRequest, ProviderError, ProviderInfo, ReadOutcome,
-    ReadRequest, ReferenceScope, Resource, ResourceId, State, TypeIdentity, UpdateRequest, Value,
+    ReadRequest, Resource, ResourceId, State, TypeIdentity, UpdateRequest, Value,
 };
 use carina_plugin_sdk::{
     CarinaProvider, CreateAttempt, CreateStep, CreateVerdict, DeleteOutcome, Never, Pending,
@@ -51,10 +51,6 @@ impl CarinaProvider for MatcherProvider {
         ]
     }
 
-    fn reference_forms(&self) -> ReferenceForms {
-        ReferenceForms::new()
-    }
-
     fn assignability_edges(&self) -> Vec<AssignabilityEdge> {
         Vec::new()
     }
@@ -67,11 +63,8 @@ impl CarinaProvider for MatcherProvider {
         Ok(())
     }
 
-    fn initialize(
-        &mut self,
-        _attrs: &BTreeMap<String, Value>,
-    ) -> Result<ReferenceScope, ProviderError> {
-        Ok(ReferenceScope::Unavailable)
+    fn initialize(&mut self, _attrs: &BTreeMap<String, Value>) -> Result<(), ProviderError> {
+        Ok(())
     }
 
     fn read(

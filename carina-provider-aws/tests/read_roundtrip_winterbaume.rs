@@ -247,7 +247,7 @@ async fn assert_no_diff_with_nested_write_only(
         &current.attributes,
         &sent_desired,
         Some(schema.schema().as_schema()),
-        &comparison.context().observation_for_test(),
+        &carina_core::differ::ObservationComparison::for_test(),
     );
     let desired = ResolvedResource::new(desired.into_resolved_dependency_phase_for_test());
     let result = comparison::test_diff(

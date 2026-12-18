@@ -36,8 +36,8 @@ use carina_core::resource::{
 };
 #[cfg(any(target_arch = "wasm32", test))]
 use carina_core::schema::{
-    AssignabilityEdge, FunctionDeclaration, ReferenceForms, SchemaKind, SchemaRegistry,
-    ValidatedConfigSchema, ValidatedResourceSchema,
+    AssignabilityEdge, FunctionDeclaration, SchemaKind, SchemaRegistry, ValidatedConfigSchema,
+    ValidatedResourceSchema,
 };
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -635,10 +635,6 @@ impl CarinaProvider for AwsProcessProvider {
             .block_on(self.provider().call_function(name, args))
     }
 
-    fn reference_forms(&self) -> ReferenceForms {
-        ReferenceForms::new()
-    }
-
     fn assignability_edges(&self) -> Vec<AssignabilityEdge> {
         carina_provider_aws::schemas::assignability_edges()
     }
@@ -689,7 +685,7 @@ impl CarinaProvider for AwsProcessProvider {
     fn initialize(
         &mut self,
         attrs: &BTreeMap<String, proto::Value>,
-    ) -> Result<proto::ReferenceScope, proto::ProviderError> {
+    ) -> Result<(), proto::ProviderError> {
         use carina_provider_aws::services::sts::account_guard::extract_string_list;
         use carina_provider_aws::services::sts::assume_role::extract_assume_role;
         let source = credentials_source_from_attrs(attrs)
@@ -724,10 +720,7 @@ impl CarinaProvider for AwsProcessProvider {
         // point at the wrong AWS account.
         self.runtime.block_on(provider.verify_account_id())?;
         self.provider = Some(provider);
-        // No ReferenceForm table is declared in this change. Reporting an
-        // available scope would therefore add no capability, and discovering
-        // the account must not introduce an otherwise unnecessary STS call.
-        Ok(proto::ReferenceScope::Unavailable)
+        Ok(())
     }
 
     fn config_completions(&self) -> HashMap<String, Vec<proto::CompletionValue>> {
