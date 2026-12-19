@@ -25,7 +25,7 @@ saved plan. Failed runs print captured logs with the plaintext replaced.
 ## Remote provider initialization
 
 `remote_init/run.sh [case-name-substring]` downloads the released
-`carina-provider-aws` v0.14.0 from GitHub releases and the public `carina-rs/aws`
+`carina-provider-aws` v0.15.0 from GitHub releases and the public `carina-rs/aws`
 registry source. It checks lock contents, `--locked`, cache reuse, and checksum
 and signature pins. It needs network access to `github.com`, `api.github.com`,
 `objects.githubusercontent.com` and other release asset hosts, and
