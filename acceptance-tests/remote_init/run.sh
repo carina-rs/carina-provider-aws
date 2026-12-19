@@ -4,7 +4,7 @@
 # Downloads carina-provider-aws v0.15.0 from GitHub releases
 # (github.com/carina-rs/carina-provider-aws) and the public registry
 # (carina-rs/aws); no AWS profile, credentials, or AWS calls are used.
-# The GitHub route requires explicit provider egress consent.
+# The GitHub route requires explicit provider egress and credential consent.
 #
 # This suite does NOT guarantee that the candidate carina can load this provider: `carina init` does not check the provider protocol, so the pin keeps working across carina protocol bumps. Loading is covered by the other acceptance suites with locally built providers.
 #
@@ -106,7 +106,8 @@ fi
 SANDBOX_SKIP_REASON="network-denied cache proof needs macOS sandbox-exec (not available on $OS_NAME)"
 
 # Every carina invocation, including --version, uses this isolated environment.
-# --offline and --accept-egress=SOURCE are suite options; carina receives args after --.
+# --offline, --accept-egress=SOURCE, and --accept-credentials=SOURCE are suite options;
+# carina receives args after --.
 carina_run() {
     local home="$1" workdir="$2" outfile="$3"
     local -a runner=("$CARINA_BIN")
@@ -119,6 +120,9 @@ carina_run() {
                 ;;
             --accept-egress=*)
                 carina_env+=("CARINA_ACCEPT_EGRESS=${1#*=}")
+                ;;
+            --accept-credentials=*)
+                carina_env+=("CARINA_ACCEPT_CREDENTIALS=${1#*=}")
                 ;;
             *) break ;;
         esac
@@ -233,16 +237,43 @@ lock_line() {
     grep -Fxq -- "$2" "$1" || { fail "lock is missing exact line: $2"; return 1; }
 }
 
+lock_table() {
+    awk -v header="$2" '
+        in_table && /^\[/ { exit }
+        $0 == header { in_table = 1; next }
+        in_table { print }
+    ' "$1"
+}
+
 check_lock() {
-    local lock="$1" source="$2" mode="$3" consent="$4" line count
+    local lock="$1" source="$2" mode="$3" consent="$4" credentials_consent="$5" line count
+    local egress_table credentials_table attributes_table
     [ -f "$lock" ] || { fail "carina-providers.lock is missing"; return 1; }
     count="$(grep -Fxc '[[provider]]' "$lock")"
     [ "$count" = 1 ] || { fail "expected exactly one [[provider]] table, found $count"; return 1; }
     # Deliberately do not assert the top-level lock format version.
     for line in 'name = "aws"' "source = \"$source\"" "mode = \"$mode\"" \
-        "version = \"$PIN_VERSION\"" "constraint = \"=$PIN_VERSION\"" "consent = \"$consent\""; do
+        "version = \"$PIN_VERSION\"" "constraint = \"=$PIN_VERSION\""; do
         lock_line "$lock" "$line" || return 1
     done
+    grep -Fxq '[provider.egress]' "$lock" || \
+        { fail "lock [provider.egress] table is missing"; return 1; }
+    egress_table="$(lock_table "$lock" '[provider.egress]')"
+    count="$(printf '%s\n' "$egress_table" | grep -Fxc "consent = \"$consent\"")"
+    [ "$count" = 1 ] || \
+        { fail "lock [provider.egress] must contain exactly one consent = \"$consent\" line"; return 1; }
+    grep -Fxq '[provider.credentials]' "$lock" || \
+        { fail "lock [provider.credentials] table is missing"; return 1; }
+    credentials_table="$(lock_table "$lock" '[provider.credentials]')"
+    count="$(printf '%s\n' "$credentials_table" | grep -Fxc "consent = \"$credentials_consent\"")"
+    [ "$count" = 1 ] || \
+        { fail "lock [provider.credentials] must contain exactly one consent = \"$credentials_consent\" line"; return 1; }
+    lock_line "$lock" '[provider.credentials.attributes]' || return 1
+    attributes_table="$(lock_table "$lock" '[provider.credentials.attributes]' | awk 'NF')"
+    [ "$attributes_table" = 'access_key_id = ["AWS_ACCESS_KEY_ID"]
+secret_access_key = ["AWS_SECRET_ACCESS_KEY"]
+session_token = ["AWS_SESSION_TOKEN"]' ] || \
+        { fail "lock [provider.credentials.attributes] must contain exactly the three AWS credential attribute lines"; return 1; }
     grep -Eq '^sha256 = "[0-9a-f]{64}"$' "$lock" || \
         { fail "lock has no lowercase 64-digit sha256 line"; return 1; }
 }
@@ -290,9 +321,9 @@ need_control() {
 case_g1() {
     GITHUB_ATTEMPTED=true
     make_fixture "$H_G" "$P_G" "$GITHUB_SOURCE" || { fail "cannot prepare GitHub fixture"; return 1; }
-    carina_run "$H_G" "$P_G" "$STEP_OUTPUT" --accept-egress="$GITHUB_SOURCE" -- init || { fail "init exited non-zero"; return 1; }
+    carina_run "$H_G" "$P_G" "$STEP_OUTPUT" --accept-egress="$GITHUB_SOURCE" --accept-credentials="$GITHUB_SOURCE" -- init || { fail "init exited non-zero"; return 1; }
     output_contains "Downloading WASM provider 'aws' from GitHub carina-rs/carina-provider-aws tag 'v$PIN_VERSION'" || return 1
-    check_lock "$P_G/carina-providers.lock" "$GITHUB_SOURCE" release explicit || return 1
+    check_lock "$P_G/carina-providers.lock" "$GITHUB_SOURCE" release explicit explicit || return 1
     lock_line "$P_G/carina-providers.lock" "tag = \"v$PIN_VERSION\"" || return 1
     grep -Eq '^asset_id = [1-9][0-9]*$' "$P_G/carina-providers.lock" || \
         { fail "lock has no positive release asset_id"; return 1; }
@@ -324,7 +355,7 @@ case_g3b() {
     need_sandbox || return 2
     local home="$root/control-home" project="$root/control-project" status=0
     make_fixture "$home" "$project" "$GITHUB_SOURCE" || { fail "cannot prepare sandbox control"; return 1; }
-    carina_run "$home" "$project" "$STEP_OUTPUT" --offline --accept-egress="$GITHUB_SOURCE" -- init || status=$?
+    carina_run "$home" "$project" "$STEP_OUTPUT" --offline --accept-egress="$GITHUB_SOURCE" --accept-credentials="$GITHUB_SOURCE" -- init || status=$?
     if grep -Fq 'sandbox_apply:' "$STEP_OUTPUT"; then
         fail "sandbox-exec could not apply its profile (already inside a sandbox?); the network-denied cache proof cannot run"
         return 1
@@ -378,7 +409,7 @@ case_g4() {
 case_r1() {
     make_fixture "$H_R" "$P_R" "$REGISTRY_SOURCE" || { fail "cannot prepare registry fixture"; return 1; }
     carina_run "$H_R" "$P_R" "$STEP_OUTPUT" -- init || { fail "registry init exited non-zero"; return 1; }
-    check_lock "$P_R/carina-providers.lock" "$REGISTRY_SOURCE" version carina-rs-signed || return 1
+    check_lock "$P_R/carina-providers.lock" "$REGISTRY_SOURCE" version carina-rs-signed carina-rs-signed || return 1
     local line
     for line in 'signature_state = "required_current"' \
         'source_oidc_issuer = "https://token.actions.githubusercontent.com"' \
