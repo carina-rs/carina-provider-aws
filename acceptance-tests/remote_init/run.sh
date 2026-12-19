@@ -4,6 +4,7 @@
 # Downloads carina-provider-aws v0.14.0 from GitHub releases
 # (github.com/carina-rs/carina-provider-aws) and the public registry
 # (carina-rs/aws); no AWS profile, credentials, or AWS calls are used.
+# The GitHub route requires explicit provider egress consent.
 #
 # This suite does NOT guarantee that the candidate carina can load this provider: `carina init` does not check the provider protocol, so the pin keeps working across carina protocol bumps. Loading is covered by the other acceptance suites with locally built providers.
 #
@@ -105,22 +106,30 @@ fi
 SANDBOX_SKIP_REASON="network-denied cache proof needs macOS sandbox-exec (not available on $OS_NAME)"
 
 # Every carina invocation, including --version, uses this isolated environment.
-# --offline is a suite option: carina itself receives only the args after --.
+# --offline and --accept-egress=SOURCE are suite options; carina receives args after --.
 carina_run() {
     local home="$1" workdir="$2" outfile="$3"
     local -a runner=("$CARINA_BIN")
+    local -a carina_env=(PATH="/usr/bin:/bin:/usr/sbin:/sbin" HOME="$home" TMPDIR="$root/tmp")
     shift 3
-    if [ "${1:-}" = --offline ]; then
-        runner=("$SANDBOX_EXEC" -p '(version 1)(allow default)(deny network-outbound (remote ip))' "$CARINA_BIN")
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --offline)
+                runner=("$SANDBOX_EXEC" -p '(version 1)(allow default)(deny network-outbound (remote ip))' "$CARINA_BIN")
+                ;;
+            --accept-egress=*)
+                carina_env+=("CARINA_ACCEPT_EGRESS=${1#*=}")
+                ;;
+            *) break ;;
+        esac
         shift
-    fi
+    done
     if [ "${1:-}" != -- ]; then
         printf 'carina_run requires -- before carina arguments\n' >"$outfile"
         return 2
     fi
     shift
-    (cd "$workdir" && env -i PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-        HOME="$home" TMPDIR="$root/tmp" "${runner[@]}" "$@" </dev/null >"$outfile" 2>&1)
+    (cd "$workdir" && env -i "${carina_env[@]}" "${runner[@]}" "$@" </dev/null >"$outfile" 2>&1)
 }
 
 printf 'remote_init acceptance tests\n%s --version\n' "$CARINA_BIN"
@@ -225,13 +234,13 @@ lock_line() {
 }
 
 check_lock() {
-    local lock="$1" source="$2" mode="$3" line count
+    local lock="$1" source="$2" mode="$3" consent="$4" line count
     [ -f "$lock" ] || { fail "carina-providers.lock is missing"; return 1; }
     count="$(grep -Fxc '[[provider]]' "$lock")"
     [ "$count" = 1 ] || { fail "expected exactly one [[provider]] table, found $count"; return 1; }
     # Deliberately do not assert the top-level lock format version.
     for line in 'name = "aws"' "source = \"$source\"" "mode = \"$mode\"" \
-        "version = \"$PIN_VERSION\"" "constraint = \"=$PIN_VERSION\"" 'consent = "carina-rs-signed"'; do
+        "version = \"$PIN_VERSION\"" "constraint = \"=$PIN_VERSION\"" "consent = \"$consent\""; do
         lock_line "$lock" "$line" || return 1
     done
     grep -Eq '^sha256 = "[0-9a-f]{64}"$' "$lock" || \
@@ -277,12 +286,13 @@ need_control() {
     [ "$SANDBOX_CONTROL_PASSED" = true ] || { skip "G3b did not prove that the sandbox blocks the network"; return 2; }
 }
 
+# Only installs without a lock pass consent; later cases prove lock-recorded consent is reused.
 case_g1() {
     GITHUB_ATTEMPTED=true
     make_fixture "$H_G" "$P_G" "$GITHUB_SOURCE" || { fail "cannot prepare GitHub fixture"; return 1; }
-    carina_run "$H_G" "$P_G" "$STEP_OUTPUT" -- init || { fail "init exited non-zero"; return 1; }
+    carina_run "$H_G" "$P_G" "$STEP_OUTPUT" --accept-egress="$GITHUB_SOURCE" -- init || { fail "init exited non-zero"; return 1; }
     output_contains "Downloading WASM provider 'aws' from GitHub carina-rs/carina-provider-aws tag 'v$PIN_VERSION'" || return 1
-    check_lock "$P_G/carina-providers.lock" "$GITHUB_SOURCE" release || return 1
+    check_lock "$P_G/carina-providers.lock" "$GITHUB_SOURCE" release explicit || return 1
     lock_line "$P_G/carina-providers.lock" "tag = \"v$PIN_VERSION\"" || return 1
     grep -Eq '^asset_id = [1-9][0-9]*$' "$P_G/carina-providers.lock" || \
         { fail "lock has no positive release asset_id"; return 1; }
@@ -314,7 +324,7 @@ case_g3b() {
     need_sandbox || return 2
     local home="$root/control-home" project="$root/control-project" status=0
     make_fixture "$home" "$project" "$GITHUB_SOURCE" || { fail "cannot prepare sandbox control"; return 1; }
-    carina_run "$home" "$project" "$STEP_OUTPUT" --offline -- init || status=$?
+    carina_run "$home" "$project" "$STEP_OUTPUT" --offline --accept-egress="$GITHUB_SOURCE" -- init || status=$?
     if grep -Fq 'sandbox_apply:' "$STEP_OUTPUT"; then
         fail "sandbox-exec could not apply its profile (already inside a sandbox?); the network-denied cache proof cannot run"
         return 1
@@ -368,7 +378,7 @@ case_g4() {
 case_r1() {
     make_fixture "$H_R" "$P_R" "$REGISTRY_SOURCE" || { fail "cannot prepare registry fixture"; return 1; }
     carina_run "$H_R" "$P_R" "$STEP_OUTPUT" -- init || { fail "registry init exited non-zero"; return 1; }
-    check_lock "$P_R/carina-providers.lock" "$REGISTRY_SOURCE" version || return 1
+    check_lock "$P_R/carina-providers.lock" "$REGISTRY_SOURCE" version carina-rs-signed || return 1
     local line
     for line in 'signature_state = "required_current"' \
         'source_oidc_issuer = "https://token.actions.githubusercontent.com"' \
