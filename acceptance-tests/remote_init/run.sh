@@ -1,15 +1,20 @@
 #!/bin/bash
 # Checks remote downloads, lock contents, --locked, local/global cache reuse,
-# network-denied cache reuse where supported, and checksum and signature pins.
+# network-denied cache reuse where supported, checksum and signature pins,
+# and candidate provider loading via validate.
 # Downloads carina-provider-aws v0.15.0 from GitHub releases
 # (github.com/carina-rs/carina-provider-aws) and the public registry
 # (carina-rs/aws); no AWS profile, credentials, or AWS calls are used.
 # The GitHub route requires explicit provider egress and credential consent.
 #
-# This suite does NOT guarantee that the candidate carina can load this provider: `carina init` does not check the provider protocol, so the pin keeps working across carina protocol bumps. Loading is covered by the other acceptance suites with locally built providers.
+# L1g/L1r validate the projects installed by G1/R1, loading the provider schema
+# even with zero resources. Successful validation passes; a non-zero exit passes
+# with an expected-mismatch NOTE only for the host's older-provider diagnostics.
+# All other load failures fail, including providers newer than the host supports.
 #
-# Update the pin only when the release asset is gone, or when carina starts
-# refusing to install it.
+# Update the pin when the release asset disappears, carina refuses to install it,
+# or an expected-mismatch NOTE appears and a provider for the candidate protocol
+# has been released.
 # Usage: CARINA_BIN=/path/to/carina ./run.sh [case-name-substring]
 # Filtered cases also run prerequisite init or network-denied control cases,
 # except the R1 registry/GitHub sha256 comparison skips with a reason if G1 is
@@ -30,6 +35,7 @@ TEST_FAILED=0
 TEST_SKIPPED=0
 STEP_REASON=""
 STEP_OUTPUT=""
+STEP_NOTE=""
 GITHUB_READY=false
 GITHUB_ATTEMPTED=false
 REGISTRY_READY=false
@@ -40,7 +46,7 @@ ARTIFACT_SHA=""
 ZERO_SHA="$(printf '%064d' 0)"
 
 pin_notice() {
-    printf 'remote_init pins carina-provider-aws v%s (%s and %s). If that release can no longer be installed by this carina, update PIN_VERSION in acceptance-tests/remote_init/run.sh.\n' \
+    printf 'remote_init pins carina-provider-aws v%s (%s and %s). Update PIN_VERSION in acceptance-tests/remote_init/run.sh if the release asset disappears, carina refuses to install it, or an expected-mismatch NOTE appears and a provider for the candidate protocol has been released.\n' \
         "$PIN_VERSION" "$GITHUB_SOURCE" "$REGISTRY_SOURCE"
 }
 
@@ -52,6 +58,8 @@ fatal() {
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)" || exit 1
+# shellcheck source=acceptance-tests/remote_init/load_check.sh
+source "$SCRIPT_DIR/load_check.sh"
 
 # Match shared/_helpers.sh's worktree-aware sibling lookup without sourcing it.
 resolve_sibling_base() {
@@ -158,12 +166,16 @@ run_step() {
     local name="$1" body="$2" status=0
     TESTS_RUN=$((TESTS_RUN + 1))
     STEP_REASON=""
+    STEP_NOTE=""
     STEP_OUTPUT="$root/logs/$body.out"
     : >"$STEP_OUTPUT"
     "$body" || status=$?
     case "$status" in
         0)
             printf '  %-60s  PASS\n' "$name"
+            if [ -n "$STEP_NOTE" ]; then
+                printf '    NOTE: %s\n' "$STEP_NOTE"
+            fi
             TEST_PASSED=$((TEST_PASSED + 1))
             ;;
         2)
@@ -181,6 +193,7 @@ run_step() {
             TEST_FAILED=$((TEST_FAILED + 1))
             ;;
     esac
+    STEP_NOTE=""
 }
 
 selected() {
@@ -306,6 +319,31 @@ need_github() {
 
 need_registry() {
     [ "$REGISTRY_READY" = true ] || { skip "requires successful R1 init downloads"; return 2; }
+}
+
+check_candidate_load() {
+    local load_home="$1" load_project="$2" status=0
+    carina_run "$load_home" "$load_project" "$STEP_OUTPUT" -- validate || status=$?
+    case "$(classify_load_result "$status" "$STEP_OUTPUT")" in
+        loaded) ;;
+        expected_mismatch)
+            STEP_NOTE="expected mismatch: pinned carina-provider-aws v$PIN_VERSION predates the candidate carina's minimum provider protocol; update PIN_VERSION after a provider built for the candidate protocol is released."
+            ;;
+        *)
+            fail "validate exited with status $status without an expected older-provider mismatch"
+            return 1
+            ;;
+    esac
+}
+
+case_l1g() {
+    need_github || return 2
+    check_candidate_load "$H_G" "$P_G"
+}
+
+case_l1r() {
+    need_registry || return 2
+    check_candidate_load "$H_R" "$P_R"
 }
 
 need_sandbox() {
@@ -458,6 +496,7 @@ case_r3() {
 }
 
 G1='G1 init downloads from GitHub'
+L1G='L1g candidate loads GitHub-installed provider'
 G2='G2 init --locked'
 G3A='G3a second init uses cache'
 G3B='G3b network-denied control'
@@ -465,14 +504,16 @@ G3C='G3c network-denied local cache'
 G3D='G3d network-denied global cache'
 G4='G4 checksum pin rejects mismatch'
 R1='R1 init downloads from registry'
+L1R='L1r candidate loads registry-installed provider'
 R1_COMPARE='R1 registry and GitHub sha256 match'
 R2='R2 init --locked'
 R3='R3 signature pin rejects wrong owner'
 
-if selected_any "$G1" "$G2" "$G3A" "$G4" ||
+if selected_any "$G1" "$L1G" "$G2" "$G3A" "$G4" ||
     { [ "$SANDBOX_AVAILABLE" = true ] && selected_any "$G3C" "$G3D"; }; then
     run_prerequisite "$G1" case_g1
 fi
+run_selected "$L1G" case_l1g
 run_selected "$G2" case_g2
 run_selected "$G3A" case_g3a
 if selected "$G3B" || { [ "$SANDBOX_AVAILABLE" = true ] && selected_any "$G3C" "$G3D"; }; then
@@ -482,10 +523,11 @@ run_selected "$G3C" case_g3c
 run_selected "$G3D" case_g3d
 run_selected "$G4" case_g4
 
-if selected_any "$R1" "$R1_COMPARE" "$R2" "$R3"; then
+if selected_any "$R1" "$L1R" "$R1_COMPARE" "$R2" "$R3"; then
     run_prerequisite "$R1" case_r1
     run_step "$R1_COMPARE" case_r1_compare
 fi
+run_selected "$L1R" case_l1r
 run_selected "$R2" case_r2
 run_selected "$R3" case_r3
 
