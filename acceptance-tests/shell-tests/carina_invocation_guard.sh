@@ -13,7 +13,8 @@ while IFS= read -r -d '' script; do
     relative_path="${script#"$ROOT/"}"
     # This file contains the guard's deliberately invalid fixture strings.
     [ "$relative_path" != shell-tests/carina_invocation_guard_test.sh ] || continue
-    if ! awk -v path="$relative_path" '
+    # Scan bytewise so UTF-8 diagnostic fixtures also work with macOS awk.
+    if ! LC_ALL=C awk -v path="$relative_path" '
         BEGIN {
             test_script = path ~ /^(shell-tests|shared\/tests)\//
             credential_script = path == "shared/_account_creds.sh" || path ~ /^shared\/bin\//
@@ -240,7 +241,7 @@ while IFS= read -r -d '' script; do
 done < <(find "$ROOT" -type f \( -name '*.sh' -o -path "$ROOT/shared/bin/*" \) -print0)
 
 if [ "$failed" -ne 0 ]; then
-    echo 'carina_invocation_guard: use the shared credential helper and $CARINA_BIN shim.' >&2
+    echo "carina_invocation_guard: use the shared credential helper and \$CARINA_BIN shim." >&2
     exit 1
 fi
 

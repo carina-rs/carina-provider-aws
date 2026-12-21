@@ -37,10 +37,26 @@ Network-denied cache checks require macOS `sandbox-exec` and otherwise report
 SKIP. The suite is picked up by the full acceptance run and is not part of CI's
 offline shell-tests.
 
-This suite does not guarantee that the candidate carina can load the pinned
-provider: `carina init` does not check the provider protocol. The other
-acceptance suites cover loading with locally built providers. Update the pin
-only if the release asset disappears or carina starts refusing to install it.
+`L1g` and `L1r` run `carina validate` in the projects installed by `G1` (GitHub)
+and `R1` (registry). Even with only `providers.crn` and zero resources, validation
+loads the provider and reads its schema. These checks reuse lock-recorded consent
+without `--accept-*` flags or consent environment variables; they use no token
+and make no AWS calls. Filtering for either load check also runs its prerequisite
+init case.
+
+Validation exiting 0 passes. A non-zero exit also passes if the host reports that
+the provider predates its minimum protocol, using either the incompatible WIT
+package or minimum protocol version diagnostic with the instruction to rebuild
+against the current carina protocol. This prints an expected-mismatch `NOTE`
+under the PASS line, naming the pinned version and explaining that the pin needs
+updating once a provider for the candidate protocol is released. Every other
+load failure fails and prints the full output, including when the provider is
+newer than the host supports.
+
+Update `PIN_VERSION` in `remote_init/run.sh` if the release asset disappears,
+carina refuses to install it, or an expected-mismatch note appears and a provider
+for the candidate protocol has been released. The other acceptance suites also
+cover loading with locally built providers.
 
 ## Previous-release mode
 

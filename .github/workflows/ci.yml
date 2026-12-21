@@ -52,6 +52,8 @@ jobs:
         run: bash acceptance-tests/shell-tests/previous_release.sh
       - name: Test deep-cleanup Route53 zone selection
         run: bash acceptance-tests/shell-tests/deep_cleanup_route53.sh
+      - name: Test remote_init load classification
+        run: bash acceptance-tests/shell-tests/remote_init_load_check.sh
       - name: Reject plan-verify outside the shared helper
         run: bash acceptance-tests/shell-tests/no_bare_plan_test.sh
       - name: Test acceptance credential expansion
