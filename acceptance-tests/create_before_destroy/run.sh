@@ -14,7 +14,7 @@
 #   prefix_cascade_delete_first - Delete-first cascade keeps the generated IAM Role name
 #   prefix_cascade_cbd - Create-before-destroy cascade generates a new IAM Role name
 #   prefix_cascade_prefix_change - Cascade and prefix change generate a name from the new prefix
-#   prefix_cascade_unchanged_read - Unchanged prefix read keeps the IAM Role name during an in-place Update
+#   prefix_cascade_unchanged_read - Unchanged prefix read leaves the IAM Role unchanged in the plan and keeps its name
 #
 # Filter (optional): substring to match test names (e.g. "ec2_vpc")
 #
@@ -291,6 +291,24 @@ assert_plan_nested_under() {
     echo "  $output"
     TOTAL_FAILED=$((TOTAL_FAILED + 1))
     return 1
+}
+
+assert_plan_no_role_update() {
+    local output="$1"
+
+    printf "  %-55s " "assert: unchanged prefix read has no role update"
+
+    if grep -Fq -- "~ aws.iam.Role pfx_role" <<< "$output"; then
+        echo "FAIL"
+        echo "  ERROR: expected no IAM Role update in step-2 plan output:"
+        echo "  $output"
+        TOTAL_FAILED=$((TOTAL_FAILED + 1))
+        return 1
+    fi
+
+    echo "OK"
+    TOTAL_PASSED=$((TOTAL_PASSED + 1))
+    return 0
 }
 
 assert_ec2_security_group_state() {
@@ -897,10 +915,17 @@ run_test() {
     elif [ "$test_name" = "prefix_cascade_cbd" ]; then
         expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n+/- aws.iam.Role pfx_role'
     elif [ "$test_name" = "prefix_cascade_unchanged_read" ]; then
-        expected_plan_lines=$'+/- aws.acm.Certificate pfx_cert\n~ aws.iam.Role pfx_role'
+        expected_plan_lines='+/- aws.acm.Certificate pfx_cert'
     fi
 
     if ! run_plan_expect_replace "$work_dir" "step2: plan replace" "$expected_plan_lines"; then
+        destroy_work_dir "$work_dir"
+        ACTIVE_WORK_DIR=""
+        return 1
+    fi
+
+    if [ "$test_name" = "prefix_cascade_unchanged_read" ] && ! assert_plan_no_role_update \
+        "$LAST_PLAN_OUTPUT"; then
         destroy_work_dir "$work_dir"
         ACTIVE_WORK_DIR=""
         return 1
@@ -1173,11 +1198,12 @@ run_test "prefix_cascade_prefix_change" \
     "$SCRIPT_DIR/prefix_cascade_prefix_change_step2.crn" \
     "Test 8: cascade and prefix change in one plan, delete-first (new name from the new prefix)" || true
 
-# Test 9: IAM Role - An unchanged prefix read keeps the name (carina-rs/carina#4734).
+# Test 9: IAM Role - An unchanged prefix read has no role change in the plan.
+# The role keeps its name.
 run_test "prefix_cascade_unchanged_read" \
     "$SCRIPT_DIR/prefix_cascade_unchanged_read_step1.crn" \
     "$SCRIPT_DIR/prefix_cascade_unchanged_read_step2.crn" \
-    "Test 9: prefix reads an unchanged value of a replaced resource (in-place Update, pinned carina#4734)" || true
+    "Test 9: prefix reads an unchanged value of a replaced resource (no role change in plan, keeps its name)" || true
 
 echo "════════════════════════════════════════"
 echo "Total: $TOTAL_PASSED passed, $TOTAL_FAILED failed"

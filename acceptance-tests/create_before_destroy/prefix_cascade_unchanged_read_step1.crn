@@ -2,9 +2,7 @@
 #
 # role_name_prefix reads the certificate's domain_name. Step 2 replaces the
 # certificate (create-only key_algorithm) but domain_name does not change.
-# Pinned as it behaves today (carina-rs/carina#4734): the role gets an in-place
-# Update with no visible attribute change, keeps its name, apply succeeds and
-# the next plan is empty.
+# The role has no change in the plan and keeps its name.
 
 provider aws {
   region = aws.Region.ap_northeast_1
