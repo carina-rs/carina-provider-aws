@@ -293,14 +293,14 @@ assert_plan_nested_under() {
     return 1
 }
 
-assert_plan_no_role_update() {
+assert_plan_no_role_change() {
     local output="$1"
 
-    printf "  %-55s " "assert: unchanged prefix read has no role update"
+    printf "  %-55s " "assert: unchanged prefix read has no role change"
 
-    if grep -Fq -- "~ aws.iam.Role pfx_role" <<< "$output"; then
+    if grep -Eq -- '(~|-/\+|\+/-|\+|-) aws\.iam\.Role pfx_role' <<< "$output"; then
         echo "FAIL"
-        echo "  ERROR: expected no IAM Role update in step-2 plan output:"
+        echo "  ERROR: expected no IAM Role change in step-2 plan output:"
         echo "  $output"
         TOTAL_FAILED=$((TOTAL_FAILED + 1))
         return 1
@@ -924,7 +924,7 @@ run_test() {
         return 1
     fi
 
-    if [ "$test_name" = "prefix_cascade_unchanged_read" ] && ! assert_plan_no_role_update \
+    if [ "$test_name" = "prefix_cascade_unchanged_read" ] && ! assert_plan_no_role_change \
         "$LAST_PLAN_OUTPUT"; then
         destroy_work_dir "$work_dir"
         ACTIVE_WORK_DIR=""
