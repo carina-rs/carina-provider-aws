@@ -466,7 +466,7 @@ async fn exhausted_read_back_is_retried_by_next_apply() {
                     .expect("fresh read contains available values"),
             )
         }),
-        BindingValueSource::Local,
+        BindingValueSource::Managed,
     );
     let next_observer = Observer::default();
     let next = execute(

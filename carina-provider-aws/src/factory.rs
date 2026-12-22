@@ -47,7 +47,7 @@ impl ProviderFactory for AwsProviderFactory {
     fn create_provider(
         &self,
         session: &ProviderSession,
-    ) -> BoxFuture<'_, ProviderResult<Box<dyn Provider>>> {
+    ) -> BoxFuture<'_, ProviderResult<carina_core::provider::UnboundProvider>> {
         // The session's binding is intentionally unused: the AWS factory does not
         // cache instances, so each call already produces an
         // independent `AwsProvider`. The host uses the binding name
@@ -102,7 +102,9 @@ impl ProviderFactory for AwsProviderFactory {
                 source,
             )
             .await;
-            Ok(Box::new(provider) as Box<dyn Provider>)
+            Ok(carina_core::provider::UnboundProvider::new(
+                Box::new(provider) as Box<dyn Provider>,
+            ))
         })
     }
 

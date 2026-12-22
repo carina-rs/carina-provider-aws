@@ -763,7 +763,7 @@ fn route53_acm_dns_references_validate_indexed_and_expanded_for_loop_shapes() {
                             )])),
                         )])),
                     )]),
-                    BindingValueSource::Local,
+                    BindingValueSource::Managed,
                 );
                 expanded
                     .expand_deferred_for_expressions(

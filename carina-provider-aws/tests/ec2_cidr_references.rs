@@ -6,8 +6,8 @@ use carina_core::protocol_convert::{
     attribute_type_to_protocol, protocol_to_resource_schema, resource_schema_to_protocol,
 };
 use carina_core::provider::{
-    BoxFuture, CanonicalProviderConfigAttributes, LoadedProviderSnapshot, Provider,
-    ProviderFactory, ProviderResult, ProviderSession, ProviderValidationInputs,
+    BoxFuture, CanonicalProviderConfigAttributes, LoadedProviderSnapshot, ProviderFactory,
+    ProviderResult, ProviderSession, ProviderValidationInputs,
 };
 use carina_core::schema::{RawShape, SchemaRegistry, ValidatedResourceSchema, types};
 use carina_provider_aws::AwsProviderFactory;
@@ -90,7 +90,7 @@ impl ProviderFactory for OriginCidrFactory {
     fn create_provider(
         &self,
         _: &ProviderSession,
-    ) -> BoxFuture<'_, ProviderResult<Box<dyn Provider>>> {
+    ) -> BoxFuture<'_, ProviderResult<carina_core::provider::UnboundProvider>> {
         panic!("CIDR validation tests must not create an AWS client")
     }
     fn schemas(&self) -> Vec<ValidatedResourceSchema> {

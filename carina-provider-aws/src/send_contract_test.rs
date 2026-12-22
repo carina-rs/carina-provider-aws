@@ -1842,7 +1842,7 @@ async fn sqs_update_rejects_fifo_conflicts_after_deferred_inputs_resolve_before_
             "fifo_queue".into(),
             Value::Concrete(ConcreteValue::Bool(false)),
         )]),
-        BindingValueSource::Local,
+        BindingValueSource::Managed,
     );
 
     for fifo in [

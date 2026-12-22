@@ -65,7 +65,7 @@ impl carina_core::provider::ProviderFactory for AwsccLogGroupFixture {
         _: &carina_core::provider::ProviderSession,
     ) -> carina_core::provider::BoxFuture<
         '_,
-        carina_core::provider::ProviderResult<Box<dyn carina_core::provider::Provider>>,
+        carina_core::provider::ProviderResult<carina_core::provider::UnboundProvider>,
     > {
         panic!("schema-only fixture must never create an AWS client")
     }
