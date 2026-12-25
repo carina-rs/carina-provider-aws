@@ -1697,11 +1697,14 @@ async fn native_create_preparation_rejects_sqs_and_nat_cross_field_conflicts_bef
                     Box::new(crate::AwsNormalizer),
                     &provider.schema_registry,
                 );
-                let (create, _cancellation) = carina_core::executor::dispatch_create_for_writeback(
-                    &boundary,
-                    create_permit_for_test(request),
-                );
-                let _ = tokio::time::timeout(Duration::from_secs(1), create).await;
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(1),
+                    carina_core::test_utils::prepared_write::dispatch_create(
+                        &boundary,
+                        create_permit_for_test(request),
+                    ),
+                )
+                .await;
                 panic!("invalid native create passed preparation and reached the provider");
             }
         };

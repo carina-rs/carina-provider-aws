@@ -1297,11 +1297,12 @@ async fn create_state_for_test(
         Box::new(carina_provider_aws::AwsNormalizer),
         &carina_provider_aws::schemas::schema_registry(),
     );
-    let (create, _cancellation) = carina_core::executor::dispatch_create_for_writeback(
+    carina_core::test_utils::prepared_write::dispatch_create(
         &boundary,
         create_permit_for_test(request),
-    );
-    create.await.map(|outcome| outcome.state)
+    )
+    .await
+    .map(|outcome| outcome.state)
 }
 
 fn expect_create_pending(step: TestCreateStep) -> AwsCreateToken {
