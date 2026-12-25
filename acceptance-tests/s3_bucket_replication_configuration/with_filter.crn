@@ -12,7 +12,7 @@ let source = aws.s3.Bucket {
   bucket = 'carina-acc-test-aws-s3-repl-filter-src-v1'
 }
 
-aws.s3.BucketVersioning {
+let source_versioning = aws.s3.BucketVersioning {
   bucket = source.bucket
   status = aws.s3.BucketVersioning.VersioningStatus.enabled
 }
@@ -21,7 +21,7 @@ let dest = aws.s3.Bucket {
   bucket = 'carina-acc-test-aws-s3-repl-filter-dst-v1'
 }
 
-aws.s3.BucketVersioning {
+let dest_versioning = aws.s3.BucketVersioning {
   bucket = dest.bucket
   status = aws.s3.BucketVersioning.VersioningStatus.enabled
 }
@@ -33,9 +33,11 @@ let role = aws.iam.Role {
     version = aws.iam.PolicyDocument.Version.2012_10_17
     statement {
       effect = aws.iam.PolicyDocument.Statement.Effect.allow
+
       principal = {
         service = 's3.amazonaws.com'
       }
+
       action = 'sts:AssumeRole'
     }
   }
@@ -44,19 +46,23 @@ let role = aws.iam.Role {
 aws.s3.BucketReplicationConfiguration {
   bucket = source.bucket
   role   = role.arn
+  # S3 accepts a replication configuration only after versioning is enabled.
+  directives {
+    depends_on = [dest_versioning, source_versioning]
+  }
 
   rules = [
     {
-      id       = 'replicate-docs'
-      status   = aws.s3.BucketReplicationConfiguration.ReplicationRule.Status.enabled
-      priority = 1
-      filter = {
+      id                        = 'replicate-docs'
+      status                    = aws.s3.BucketReplicationConfiguration.ReplicationRule.Status.enabled
+      priority                  = 1
+      filter                    = {
         prefix = 'docs/'
       }
       delete_marker_replication = {
         status = aws.s3.BucketReplicationConfiguration.ReplicationRule.DeleteMarkerReplication.Status.enabled
       }
-      destination = {
+      destination               = {
         bucket = 'arn:aws:s3:::carina-acc-test-aws-s3-repl-filter-dst-v1'
       }
     },
