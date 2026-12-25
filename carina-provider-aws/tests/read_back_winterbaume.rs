@@ -360,7 +360,7 @@ async fn execute(
     ))
     .await
     {
-        ExecutionOutcome::Completed(result) => result,
+        ExecutionOutcome::Completed(result) => carina_core::test_utils::execution_result(result),
         ExecutionOutcome::Cancelled(_) => panic!("test did not cancel"),
     }
 }
@@ -638,9 +638,15 @@ async fn native_read_back_transient_failure_preserves_continuation() {
         Box::new(AwsNormalizer),
         &schemas(),
     );
-    let (call, _cancellation) =
-        executor::dispatch_create_for_writeback(&boundary, create_permit_for_test(request));
-    let CreateFailureKind::InFlight { pending, error } = call.await.unwrap_err().into_kind() else {
+    let CreateFailureKind::InFlight { pending, error } =
+        carina_core::test_utils::prepared_write::dispatch_create(
+            &boundary,
+            create_permit_for_test(request),
+        )
+        .await
+        .unwrap_err()
+        .into_kind()
+    else {
         panic!("a transient poll failure must preserve read-back")
     };
     let token: AwsCreateToken =
@@ -676,9 +682,12 @@ async fn native_resume_read_back_uses_schema_budget_without_replaying_create() {
         Box::new(AwsNormalizer),
         &schemas(),
     );
-    let (call, _cancellation) =
-        executor::dispatch_create_for_writeback(&boundary, create_permit_for_test(request));
-    let error = call.await.unwrap_err();
+    let error = carina_core::test_utils::prepared_write::dispatch_create(
+        &boundary,
+        create_permit_for_test(request),
+    )
+    .await
+    .unwrap_err();
     let carina_core::provider::HostCreateFailureKind::InFlight { pending, .. } = error.into_kind()
     else {
         panic!("expected persisted read-back")

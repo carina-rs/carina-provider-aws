@@ -4336,9 +4336,9 @@ mod pending_operation_tests {
         )
         .await;
         let permit = carina_core::replacement::create_permit_for_test(request);
-        let (create, _cancellation) =
-            carina_core::executor::dispatch_create_for_writeback(&provider, permit);
-        let outcome = create.await.unwrap();
+        let outcome = carina_core::test_utils::prepared_write::dispatch_create(&provider, permit)
+            .await
+            .unwrap();
         let diagnostic = outcome.diagnostic.as_ref().unwrap();
 
         assert_eq!(
