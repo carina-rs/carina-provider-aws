@@ -52,18 +52,23 @@ class SmithyModelDownloadTests(unittest.TestCase):
             server = os.environ.get("SMITHY_TEST_SERVER")
             if server:
                 # Run the real curl with the script's own flags against the local server.
-                # Only the wait between retries is shortened.
                 arguments[arguments.index(url)] = url.replace(os.environ["SMITHY_TEST_HOST"], server)
                 real = os.environ["SMITHY_TEST_REAL_CURL"]
-                os.execv(real, [real, *arguments, "--retry-delay", "1"])
+                os.execv(real, [real, *arguments])
             output = Path(arguments[arguments.index("-o") + 1])
             output.write_text("incomplete" if os.environ.get("SMITHY_TEST_CURL_FAIL")
                               else url)
             sys.exit(23 if os.environ.get("SMITHY_TEST_CURL_FAIL") else 0)
         """))
         curl.chmod(0o755)
+        # Record the waits between retries instead of sleeping.
+        self.waits = self.root / "sleep.log"
+        sleep = binary / "sleep"
+        sleep.write_text('#!/bin/sh\necho "$1" >> "$SMITHY_TEST_SLEEP_LOG"\n')
+        sleep.chmod(0o755)
         self.environment = dict(os.environ, PATH=f"{binary}{os.pathsep}{os.environ['PATH']}",
-                                SMITHY_TEST_CURL_TRACE=str(self.trace))
+                                SMITHY_TEST_CURL_TRACE=str(self.trace),
+                                SMITHY_TEST_SLEEP_LOG=str(self.waits))
 
     def run_script(self, name="download-smithy-models.sh", expected_status=0):
         result = subprocess.run([BASH, str(self.scripts / name)], cwd=self.root.parent,
@@ -185,7 +190,7 @@ class SmithyModelDownloadTests(unittest.TestCase):
         self.assertIn(f"/{self.revision}/models/", (self.cache / self.revision / "ec2.json").read_text())
 
     def test_one_transient_error_does_not_fail_the_download(self):
-        for status in (500, 502, 503, 504):
+        for status in (408, 429, 500, 502, 503, 504):
             with self.subTest(status=status):
                 shutil.rmtree(self.cache, ignore_errors=True)
                 attempts = self.serve(lambda path, attempt: (
@@ -199,16 +204,16 @@ class SmithyModelDownloadTests(unittest.TestCase):
                     self.assertRegex(model.read_text(), r"^200 /\S+$")
 
     def test_persistent_transient_error_fails_after_bounded_retries(self):
-        attempts = self.serve(lambda path, attempt: (503, {}))
-        result = self.run_script(expected_status=22)
-        self.assertIn("503", result.stderr)
-        self.assertEqual(list(attempts.values()), [6])
-        self.assertEqual(list((self.cache / self.revision).iterdir()), [])
-
-    def test_retry_after_beyond_the_time_limit_fails_at_once(self):
-        attempts = self.serve(lambda path, attempt: (503, {"Retry-After": "3600"}))
-        self.run_script(expected_status=22)
-        self.assertEqual(list(attempts.values()), [1])
+        # A long Retry-After must neither extend the wait nor turn the failure into success.
+        for headers in ({}, {"Retry-After": "3600"}):
+            with self.subTest(headers=headers):
+                self.waits.unlink(missing_ok=True)
+                attempts = self.serve(lambda path, attempt: (503, headers))
+                result = self.run_script(expected_status=22)
+                self.assertIn("503", result.stderr)
+                self.assertEqual(list(attempts.values()), [6])
+                self.assertEqual(self.waits.read_text().split(), ["1", "2", "4", "8", "16"])
+                self.assertEqual(list((self.cache / self.revision).iterdir()), [])
 
     def test_permanent_errors_fail_at_once(self):
         for status in (400, 403, 404):
@@ -217,6 +222,7 @@ class SmithyModelDownloadTests(unittest.TestCase):
                 result = self.run_script(expected_status=22)
                 self.assertIn(str(status), result.stderr)
                 self.assertEqual(list(attempts.values()), [1])
+                self.assertFalse(self.waits.exists())
                 self.assertEqual(list((self.cache / self.revision).iterdir()), [])
 
 
