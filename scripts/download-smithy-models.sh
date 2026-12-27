@@ -23,7 +23,9 @@ download() {
         # Publish only complete downloads so a failed request cannot poison the cache.
         local temporary
         temporary="$(mktemp "$dest.XXXXXX")"
-        curl -fsSL "$BASE_URL/$path" -o "$temporary" || {
+        # curl retries 408, 429, 500, 502, 503 and 504, waiting 1, 2, 4, 8 and 16 seconds
+        # unless Retry-After says otherwise. A 404 for a wrong revision fails at once.
+        curl -fsSL --retry 5 --retry-max-time 120 "$BASE_URL/$path" -o "$temporary" || {
             local curl_status=$?
             rm -f "$temporary"
             return "$curl_status"
