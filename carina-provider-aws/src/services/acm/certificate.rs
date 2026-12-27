@@ -13,6 +13,7 @@
 use crate::helpers::AttributeChange;
 use std::collections::HashMap;
 
+use carina_aws_types::FreshToken;
 use carina_aws_types::sdk::acm::operation::request_certificate::{
     RequestCertificateError, RequestCertificateInput,
 };
@@ -37,7 +38,7 @@ use crate::AwsProvider;
 use crate::aws_operation::ClientToken;
 use crate::error_helpers::{SendFailure, api_error_with_meta};
 use crate::helpers::{enum_attr_error, send_aws_operation_with_token};
-use crate::provider::CreateCompletion;
+use crate::provider::{ACM_IDEMPOTENCY_WINDOW_SECS, CreateCompletion};
 use crate::provider_generated::AcmCertificateReadFields;
 use crate::read_back::{ReadBackKind, ReadBackRequirements};
 use crate::read_model::{AbsentWhen, AwsReadError, ReadScope, found_managed_read};
@@ -528,7 +529,7 @@ impl AwsProvider {
         &self,
         resource: &Resource<impl Sized, NoPlaceholder, AbsoluteBindingAddress, impl Sized>,
         schema: &CompiledResourceSchema,
-        client_token: &ClientToken,
+        fresh_client_token: &FreshToken<ClientToken, ACM_IDEMPOTENCY_WINDOW_SECS>,
     ) -> ProviderResult<(
         carina_core::provider::Sent,
         Result<AppliedIdentifier, SendFailure<RequestCertificateError>>,
@@ -559,7 +560,7 @@ impl AwsProvider {
         // feature; the common DNS-validation path is unaffected.
         // carina-rs/carina-provider-aws#296.
 
-        let output = match send_aws_operation_with_token(client_token, req).await {
+        let output = match send_aws_operation_with_token(fresh_client_token.token(), req).await {
             Ok(output) => output,
             Err(error) => return Ok((sent, Err(error))),
         };
