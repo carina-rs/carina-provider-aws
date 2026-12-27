@@ -682,10 +682,10 @@ echo "PASS: build paths and arguments, cached builds, worktree HEAD validation, 
     CARINA_PREVIOUS_AWSCC_WASM="$PREBUILT_AWSCC_WASM"
     prepare >/dev/null
     expected_trust="operator=github:$PREBUILT_WASM=aws:$PREBUILT_AWSCC_WASM=aws"
-    expected_credentials="github.com/operator/credentials,file://$CANDIDATE_WASM,file://$CANDIDATE_AWSCC_WASM"
+    expected_credentials="github.com/operator/credentials,file://$CANDIDATE_WASM,file://$CANDIDATE_AWSCC_WASM,file://$PREBUILT_WASM,file://$PREBUILT_AWSCC_WASM"
     expected_egress="github.com/operator/provider,file://$CANDIDATE_WASM,file://$CANDIDATE_AWSCC_WASM,file://$PREBUILT_WASM,file://$PREBUILT_AWSCC_WASM"
     assert_equal "previous provider trust" "$expected_trust" "$CARINA_TRUST_LOCAL_PROVIDER"
-    assert_equal "current provider credentials" "$expected_credentials" "$CARINA_ACCEPT_CREDENTIALS"
+    assert_equal "current and previous provider credentials" "$expected_credentials" "$CARINA_ACCEPT_CREDENTIALS"
     assert_equal "previous provider egress" "$expected_egress" "$CARINA_ACCEPT_EGRESS"
     assert_equal "previous providers exported trust and egress" "$expected_trust|$expected_egress|$expected_credentials" \
         "$(bash -c 'echo "$CARINA_TRUST_LOCAL_PROVIDER|$CARINA_ACCEPT_EGRESS|$CARINA_ACCEPT_CREDENTIALS"')"
@@ -886,9 +886,9 @@ printf '%s:%s:%s\n' "$release" "$1" "$awscc_source" >> "$RUNNER_AWSCC_LOG"
 if [ "$release" = previous ]; then
     [[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$awscc_wasm=aws"* ]] || exit 90
 else
-    [[ "$CARINA_ACCEPT_CREDENTIALS" == *"file://$awscc_wasm"* ]] || exit 90
     [[ "$CARINA_TRUST_LOCAL_PROVIDER" != *"$awscc_wasm=aws"* ]] || exit 90
 fi
+[[ "$CARINA_ACCEPT_CREDENTIALS" == *"file://$awscc_wasm"* ]] || exit 90
 [[ "$CARINA_ACCEPT_EGRESS" == *"file://$awscc_wasm"* ]] || exit 91
 [ -z "${AWS_PROFILE+x}${AWS_DEFAULT_PROFILE+x}${AWS_SECURITY_TOKEN+x}" ] || exit 80
 [ "${AWS_ACCESS_KEY_ID:-}" = ASIAFAKEFAKEFAKEFAKE ] || exit 81
@@ -899,9 +899,9 @@ grep -Fx "  version = \"$version\"" main.crn >/dev/null || exit 83
 if [ "$release" = previous ]; then
     [[ "$CARINA_TRUST_LOCAL_PROVIDER" == *"$wasm=aws"* ]] || exit 84
 else
-    [[ "$CARINA_ACCEPT_CREDENTIALS" == *"file://$wasm"* ]] || exit 84
     [[ "$CARINA_TRUST_LOCAL_PROVIDER" != *"$wasm=aws"* ]] || exit 84
 fi
+[[ "$CARINA_ACCEPT_CREDENTIALS" == *"file://$wasm"* ]] || exit 84
 [[ "$CARINA_ACCEPT_EGRESS" == *"file://$wasm"* ]] || exit 85
 echo "$release:$*" >> "$RUNNER_LOG"
 case "$1" in
