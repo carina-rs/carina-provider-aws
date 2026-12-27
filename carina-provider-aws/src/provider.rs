@@ -5,7 +5,7 @@ use std::future::Future;
 use std::num::NonZeroU8;
 use std::time::Duration;
 
-use carina_aws_types::SendClassification;
+use carina_aws_types::{FreshToken, SendClassification, unix_timestamp_now};
 use carina_core::provider::{
     AppliedIdentifier, AppliedState, BoxFuture, CreateAttempt, CreateFailure, CreateOutcome,
     CreateRequest, DeleteAttempt, DeleteRequest, IssuedCreate, Observation, PartialReadDiagnostic,
@@ -62,10 +62,7 @@ pub(crate) const TAGGED_EC2_DISCOVERY_ATTEMPTS: u8 = 4;
 pub(crate) const TAGGED_EC2_DISCOVERY_MAX_PAGES: u8 = 2;
 pub(crate) const TAGGED_EC2_INITIAL_DELAY_SECS: u32 = 5;
 const ACM_REQUEST_CERTIFICATE_POLL_ATTEMPTS: NonZeroU8 = NonZeroU8::new(3).unwrap();
-const ACM_IDEMPOTENCY_WINDOW_SECS: u64 = 60 * 60;
-// This margin is the cross-host clock-skew budget between the process that
-// first sends the token and a later process that polls or resumes it.
-const ACM_IDEMPOTENCY_SAFETY_MARGIN_SECS: u64 = 15 * 60;
+pub(crate) const ACM_IDEMPOTENCY_WINDOW_SECS: u64 = 60 * 60;
 const ACM_REQUEST_CERTIFICATE_OUTCOME_UNKNOWN: &str =
     "acm.Certificate may have been created; check before re-applying";
 const ACM_REQUEST_CERTIFICATE_ISSUED_HANDLE_ERROR: &str =
@@ -95,43 +92,6 @@ fn describe_ids_from_pages<'a, Page: 'a, Item: 'a>(
         );
     }
     identifiers
-}
-
-fn unix_timestamp_now() -> ProviderResult<u64> {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .map_err(|error| {
-            ProviderError::internal_caused_by("system clock is before Unix epoch", error)
-        })
-}
-
-fn acm_client_token_can_be_resent(first_used_at_unix_secs: u64, now_unix_secs: u64) -> bool {
-    now_unix_secs
-        .checked_sub(first_used_at_unix_secs)
-        .is_some_and(|elapsed| {
-            elapsed < ACM_IDEMPOTENCY_WINDOW_SECS - ACM_IDEMPOTENCY_SAFETY_MARGIN_SECS
-        })
-}
-
-/// Proof that the ACM idempotency token is still inside the conservative
-/// resend window at the clock reading used by this transition.
-struct FreshAcmClientToken {
-    client_token: ClientToken,
-    first_used_at_unix_secs: u64,
-}
-
-fn fresh_acm_client_token(
-    client_token: ClientToken,
-    first_used_at_unix_secs: u64,
-    now_unix_secs: u64,
-) -> Option<FreshAcmClientToken> {
-    acm_client_token_can_be_resent(first_used_at_unix_secs, now_unix_secs).then_some(
-        FreshAcmClientToken {
-            client_token,
-            first_used_at_unix_secs,
-        },
-    )
 }
 
 fn acm_request_certificate_outcome_unknown(id: &ResourceId) -> ProviderError {
@@ -1472,20 +1432,16 @@ impl AwsProvider {
         &self,
         resource: &Resource<impl Sized, NoPlaceholder, AbsoluteBindingAddress, impl Sized>,
         schema: &carina_core::schema::CompiledResourceSchema,
-        fresh_client_token: FreshAcmClientToken,
+        fresh_client_token: FreshToken<ClientToken, ACM_IDEMPOTENCY_WINDOW_SECS>,
         attempts_remaining: u8,
     ) -> AcmResendTransition {
-        let FreshAcmClientToken {
-            client_token,
-            first_used_at_unix_secs,
-        } = fresh_client_token;
         let token = |attempts_remaining| AwsCreateOperation::AcmRequestCertificate {
-            client_token: client_token.clone(),
-            first_used_at_unix_secs,
+            client_token: fresh_client_token.token().clone(),
+            first_used_at_unix_secs: fresh_client_token.first_used_at_unix_secs(),
             attempts_remaining,
         };
         match self
-            .request_acm_certificate(resource, schema, &client_token)
+            .request_acm_certificate(resource, schema, &fresh_client_token)
             .await
         {
             Ok((sent, result)) => {
@@ -1521,20 +1477,16 @@ impl AwsProvider {
         &self,
         resource: &Resource<impl Sized, NoPlaceholder, AbsoluteBindingAddress, impl Sized>,
         schema: &carina_core::schema::CompiledResourceSchema,
-        fresh_client_token: FreshAcmClientToken,
+        fresh_client_token: FreshToken<ClientToken, ACM_IDEMPOTENCY_WINDOW_SECS>,
         attempts_after_request: NonZeroU8,
     ) -> InitialAcmRequestTransition {
-        let FreshAcmClientToken {
-            client_token,
-            first_used_at_unix_secs,
-        } = fresh_client_token;
         let pending_token = AwsCreateOperation::AcmRequestCertificate {
-            client_token: client_token.clone(),
-            first_used_at_unix_secs,
+            client_token: fresh_client_token.token().clone(),
+            first_used_at_unix_secs: fresh_client_token.first_used_at_unix_secs(),
             attempts_remaining: attempts_after_request.get(),
         };
         match self
-            .request_acm_certificate(resource, schema, &client_token)
+            .request_acm_certificate(resource, schema, &fresh_client_token)
             .await
         {
             Ok((sent, Ok(identifier))) => InitialAcmRequestTransition::Issued(identifier, sent),
@@ -2274,7 +2226,7 @@ impl AwsProvider {
                         return Err(attempt.not_created(error.for_resource(resource.id.clone())));
                     }
                 };
-                let fresh_client_token = match fresh_acm_client_token(
+                let fresh_client_token = match FreshToken::<_, ACM_IDEMPOTENCY_WINDOW_SECS>::check(
                     client_token,
                     first_used_at_unix_secs,
                     first_used_at_unix_secs,
@@ -2513,7 +2465,7 @@ impl AwsProvider {
                         return Err(attempt.preserve(pending_token, error.for_resource(id.clone())));
                     }
                 };
-                let fresh_client_token = match fresh_acm_client_token(
+                let fresh_client_token = match FreshToken::<_, ACM_IDEMPOTENCY_WINDOW_SECS>::check(
                     client_token,
                     first_used_at_unix_secs,
                     now_unix_secs,
@@ -3067,7 +3019,7 @@ impl AwsProvider {
                         return Err(attempt.preserve(pending_token, error));
                     }
                 };
-                let fresh_client_token = match fresh_acm_client_token(
+                let fresh_client_token = match FreshToken::<_, ACM_IDEMPOTENCY_WINDOW_SECS>::check(
                     client_token,
                     first_used_at_unix_secs,
                     now_unix_secs,
@@ -4684,7 +4636,7 @@ mod pending_operation_tests {
         resource: &Resource,
     ) -> AwsCreateToken {
         let first_used_at_unix_secs = unix_timestamp_now().expect("current test time");
-        let fresh_client_token = fresh_acm_client_token(
+        let fresh_client_token = FreshToken::<_, ACM_IDEMPOTENCY_WINDOW_SECS>::check(
             ClientToken::new(),
             first_used_at_unix_secs,
             first_used_at_unix_secs,
@@ -5069,12 +5021,28 @@ mod pending_operation_tests {
         assert_eq!(object["phase"], "acm_request_certificate");
         assert_eq!(object.as_object().map(|object| object.len()), Some(4));
 
-        let safe_window = ACM_IDEMPOTENCY_WINDOW_SECS - ACM_IDEMPOTENCY_SAFETY_MARGIN_SECS;
-        assert_eq!(safe_window, 45 * 60);
+        let safe_window = 45 * 60;
         let now = 20_000;
-        assert!(acm_client_token_can_be_resent(now - safe_window + 1, now));
-        assert!(!acm_client_token_can_be_resent(now - safe_window, now));
-        assert!(!acm_client_token_can_be_resent(now + 1, now));
+        assert!(
+            FreshToken::<_, ACM_IDEMPOTENCY_WINDOW_SECS>::check(
+                ClientToken::new(),
+                now - safe_window + 1,
+                now,
+            )
+            .is_some()
+        );
+        assert!(
+            FreshToken::<_, ACM_IDEMPOTENCY_WINDOW_SECS>::check(
+                ClientToken::new(),
+                now - safe_window,
+                now,
+            )
+            .is_none()
+        );
+        assert!(
+            FreshToken::<_, ACM_IDEMPOTENCY_WINDOW_SECS>::check(ClientToken::new(), now + 1, now)
+                .is_none()
+        );
     }
 
     #[tokio::test]
