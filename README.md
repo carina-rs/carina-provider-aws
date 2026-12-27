@@ -41,6 +41,21 @@ Planning KMS references may require `kms:DescribeKey` for the effective identity
 including its assumed role, and authorization in the key policy. See
 [KMS reference planning permissions](docs/registry/index.md#kms-reference-planning-permissions).
 
+### Verifying a release download
+
+`carina init` verifies what it installs from the registry. To check a file taken from the [GitHub Releases page](https://github.com/carina-rs/carina-provider-aws/releases) instead, use the GitHub CLI. Every `v*` release after v0.17.0 carries a build provenance attestation for the WASM and the docs bundle. Look up the commit of the release tag, then require the file to have been built from that tag and commit by the shared build workflow:
+
+```bash
+commit=$(gh api repos/carina-rs/carina-provider-aws/commits/v<version> --jq .sha) &&
+gh attestation verify carina-provider-aws-v<version>.wasm \
+  --repo carina-rs/carina-provider-aws \
+  --source-ref refs/tags/v<version> \
+  --source-digest "$commit" \
+  --signer-workflow carina-rs/provider-release/.github/workflows/build.yml
+```
+
+The docs bundle, `carina-provider-aws-v<version>-docs.tar.gz`, is checked the same way. The command exits non-zero if the file has no attestation that matches all of these. Keep the `&&`: if the lookup fails, `$commit` can be empty, and gh skips the check for an empty digest.
+
 ## Supported services
 
 ACM, EC2, IAM, Identity Store, CloudWatch Logs, Organizations, Route 53, S3, SQS, and STS.
