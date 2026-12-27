@@ -60,7 +60,6 @@ export_local_provider_trust() {
     local configured_path
     local accepted_sources=""
     local grants=""
-    local credential_sources=""
 
     for variable_name in _TEST_AWS_WASM _TEST_AWSCC_WASM CARINA_PREVIOUS_PROVIDER_WASM CARINA_PREVIOUS_AWSCC_WASM; do
         resolve_provider_wasm_path "$variable_name" || return 1
@@ -70,11 +69,11 @@ export_local_provider_trust() {
         configured_path="${!variable_name:-}"
         if [ -n "$configured_path" ]; then
             if [[ "$variable_name" == CARINA_PREVIOUS_* ]]; then
-                # Previous-release carina still requires legacy AWS-family trust.
+                # Carina v0.20.0 and earlier require legacy AWS-family trust.
                 grants="${grants:+$grants:}$configured_path=aws"
-            else
-                credential_sources="${credential_sources:+$credential_sources,}file://$configured_path"
             fi
+            # Carina v0.20.0 and later read both consent variables; older releases ignore
+            # CARINA_ACCEPT_CREDENTIALS.
             accepted_sources="${accepted_sources:+$accepted_sources,}file://$configured_path"
         fi
     done
@@ -83,7 +82,7 @@ export_local_provider_trust() {
     if [ -n "$grants" ]; then
         CARINA_TRUST_LOCAL_PROVIDER="${CARINA_TRUST_LOCAL_PROVIDER}${CARINA_TRUST_LOCAL_PROVIDER:+:}$grants"
     fi
-    CARINA_ACCEPT_CREDENTIALS="${_TEST_OPERATOR_ACCEPT_CREDENTIALS}${_TEST_OPERATOR_ACCEPT_CREDENTIALS:+,}$credential_sources"
+    CARINA_ACCEPT_CREDENTIALS="${_TEST_OPERATOR_ACCEPT_CREDENTIALS}${_TEST_OPERATOR_ACCEPT_CREDENTIALS:+,}$accepted_sources"
     CARINA_ACCEPT_EGRESS="${_TEST_OPERATOR_ACCEPT_EGRESS}${_TEST_OPERATOR_ACCEPT_EGRESS:+,}$accepted_sources"
     export CARINA_ACCEPT_EGRESS CARINA_ACCEPT_CREDENTIALS CARINA_TRUST_LOCAL_PROVIDER
 }

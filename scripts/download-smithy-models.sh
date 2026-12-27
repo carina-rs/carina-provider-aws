@@ -21,13 +21,25 @@ download() {
     else
         echo "Downloading $name model..."
         # Publish only complete downloads so a failed request cannot poison the cache.
-        local temporary
+        local temporary http_status curl_status delay
         temporary="$(mktemp "$dest.XXXXXX")"
-        curl -fsSL "$BASE_URL/$path" -o "$temporary" || {
-            local curl_status=$?
+        # Not curl --retry: with --retry-max-time and a long Retry-After, the curl on
+        # GitHub's ubuntu-26.04 runners exited 0 on a 503 (seen 2026-12-27).
+        for delay in 1 2 4 8 16 give-up; do
+            curl_status=0
+            http_status="$(curl -fsSL -w '%{http_code}' "$BASE_URL/$path" -o "$temporary")" || curl_status=$?
+            [ "$curl_status" -ne 0 ] || break
+            # Only transient statuses are retried; a 404 for a wrong revision fails at once.
+            case "$delay:$http_status" in
+                give-up:*) ;;
+                *:408|*:429|*:500|*:502|*:503|*:504)
+                    echo "  HTTP $http_status, retrying in ${delay}s" >&2
+                    sleep "$delay"
+                    continue ;;
+            esac
             rm -f "$temporary"
             return "$curl_status"
-        }
+        done
         mv "$temporary" "$dest"
         echo "  -> $dest ($(du -h "$dest" | cut -f1))"
     fi
