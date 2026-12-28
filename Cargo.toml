@@ -22,8 +22,8 @@ version = "0.18.0"
 # Every crate in this workspace must build against the same carina revision;
 # pin it once here so the crates cannot drift apart.
 [workspace.dependencies]
-carina-core = { git = "https://github.com/carina-rs/carina", rev = "68e86259025378f95ab7a040fb624f4d0f5d5e78" }
-carina-plugin-sdk = { git = "https://github.com/carina-rs/carina", rev = "68e86259025378f95ab7a040fb624f4d0f5d5e78" }
-carina-plugin-host = { git = "https://github.com/carina-rs/carina", rev = "68e86259025378f95ab7a040fb624f4d0f5d5e78" }
-carina-provider-protocol = { git = "https://github.com/carina-rs/carina", rev = "68e86259025378f95ab7a040fb624f4d0f5d5e78" }
-carina-provider-resolver = { git = "https://github.com/carina-rs/carina", rev = "68e86259025378f95ab7a040fb624f4d0f5d5e78" }
+carina-core = { git = "https://github.com/carina-rs/carina", rev = "875256a25481727ffdbfbc8132a6c0b912a00bce" }
+carina-plugin-sdk = { git = "https://github.com/carina-rs/carina", rev = "875256a25481727ffdbfbc8132a6c0b912a00bce" }
+carina-plugin-host = { git = "https://github.com/carina-rs/carina", rev = "875256a25481727ffdbfbc8132a6c0b912a00bce" }
+carina-provider-protocol = { git = "https://github.com/carina-rs/carina", rev = "875256a25481727ffdbfbc8132a6c0b912a00bce" }
+carina-provider-resolver = { git = "https://github.com/carina-rs/carina", rev = "875256a25481727ffdbfbc8132a6c0b912a00bce" }
