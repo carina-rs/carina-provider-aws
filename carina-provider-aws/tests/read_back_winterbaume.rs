@@ -336,6 +336,7 @@ async fn execute(
             &carina_core::parser::LoadedProviderContext::empty_for_test(),
         ),
         plan: &plan,
+        observation_state: Arc::new(carina_core::value::ObservationState::empty_for_test()),
         provider_check_inputs: ProviderCheckInputs::PlanNormalized {
             resource_origins: &resource_origins,
             data_source_origins: &[],
