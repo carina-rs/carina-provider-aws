@@ -63,8 +63,15 @@ pub(crate) const TAGGED_EC2_DISCOVERY_MAX_PAGES: u8 = 2;
 pub(crate) const TAGGED_EC2_INITIAL_DELAY_SECS: u32 = 5;
 const ACM_REQUEST_CERTIFICATE_POLL_ATTEMPTS: NonZeroU8 = NonZeroU8::new(3).unwrap();
 pub(crate) const ACM_IDEMPOTENCY_WINDOW_SECS: u64 = 60 * 60;
-const ACM_REQUEST_CERTIFICATE_OUTCOME_UNKNOWN: &str =
-    "acm.Certificate may have been created; check before re-applying";
+// The host prints the recovery steps below this error (carina#4947). The link covers hosts that
+// expect the steps here.
+const ACM_REQUEST_CERTIFICATE_EXPIRED: &str = concat!(
+    "acm.Certificate may have been created, but the create cannot be resumed: ",
+    "ACM accepts an idempotency token as the same request for only one hour, ",
+    "and this request may be older. Later applies will not resume it. ",
+    "Check whether this request created a certificate. For the steps in both cases, see ",
+    "https://carina-rs.dev/guides/state-management/#recovering-from-an-unfinished-create",
+);
 const ACM_REQUEST_CERTIFICATE_ISSUED_HANDLE_ERROR: &str =
     "ACM request-certificate token cannot be paired with an issued create handle";
 
@@ -94,8 +101,8 @@ fn describe_ids_from_pages<'a, Page: 'a, Item: 'a>(
     identifiers
 }
 
-fn acm_request_certificate_outcome_unknown(id: &ResourceId) -> ProviderError {
-    ProviderError::api_error(ACM_REQUEST_CERTIFICATE_OUTCOME_UNKNOWN).for_resource(id.clone())
+fn acm_request_certificate_expired(id: &ResourceId) -> ProviderError {
+    ProviderError::api_error(ACM_REQUEST_CERTIFICATE_EXPIRED).for_resource(id.clone())
 }
 
 fn acm_request_certificate_issued_handle_error(id: &ResourceId) -> ProviderError {
@@ -2472,8 +2479,9 @@ impl AwsProvider {
                 ) {
                     Some(fresh_client_token) => fresh_client_token,
                     None => {
-                        return Err(attempt
-                            .preserve(pending_token, acm_request_certificate_outcome_unknown(id)));
+                        return Err(
+                            attempt.preserve(pending_token, acm_request_certificate_expired(id))
+                        );
                     }
                 };
                 let schema = match self.resource_schema(resource.id.resource_type.as_str()) {
@@ -3026,8 +3034,9 @@ impl AwsProvider {
                 ) {
                     Some(fresh_client_token) => fresh_client_token,
                     None => {
-                        return Err(attempt
-                            .preserve(pending_token, acm_request_certificate_outcome_unknown(id)));
+                        return Err(
+                            attempt.preserve(pending_token, acm_request_certificate_expired(id))
+                        );
                     }
                 };
                 let schema = match self.resource_schema(resource.id.resource_type.as_str()) {

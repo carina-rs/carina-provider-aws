@@ -1638,6 +1638,14 @@ async fn maybe_sent_request_certificate_poll_exhaustion_stays_in_flight() {
     );
 }
 
+const ACM_CREATE_EXPIRED: &str = concat!(
+    "acm.Certificate may have been created, but the create cannot be resumed: ",
+    "ACM accepts an idempotency token as the same request for only one hour, ",
+    "and this request may be older. Later applies will not resume it. ",
+    "Check whether this request created a certificate. For the steps in both cases, see ",
+    "https://carina-rs.dev/guides/state-management/#recovering-from-an-unfinished-create",
+);
+
 #[tokio::test]
 async fn expired_request_certificate_poll_stays_in_flight_without_resending() {
     let (provider, request_bodies) = provider_with_recording_post_send_failure("example.com").await;
@@ -1658,10 +1666,9 @@ async fn expired_request_certificate_poll_stays_in_flight_without_resending() {
         .expect_err("an expired ACM token must not be resent by poll");
 
     match &verdict {
-        TestCreateVerdict::InFlight { error, .. } => assert_eq!(
-            error.to_wire().message,
-            "acm.Certificate may have been created; check before re-applying"
-        ),
+        TestCreateVerdict::InFlight { error, .. } => {
+            assert_eq!(error.to_wire().message, ACM_CREATE_EXPIRED)
+        }
         TestCreateVerdict::NotCreated(_) => {
             panic!("expired poll returned NotCreated")
         }
@@ -1803,7 +1810,7 @@ async fn expired_request_certificate_resume_stays_in_flight_without_resending() 
     assert_eq!(verdict.in_flight(), (&token, None));
     assert_eq!(
         verdict.provider_error().to_wire().message,
-        "acm.Certificate may have been created; check before re-applying"
+        ACM_CREATE_EXPIRED
     );
     assert!(
         request_bodies
